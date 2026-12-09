@@ -376,17 +376,20 @@
   }
   .start p{ margin:0; font-size:12px; color:var(--muted); line-height:1.9; }
   .start .enter{
-    margin-top:10px; pointer-events:auto; z-index:2; padding:8px 14px;
+    margin-top:10px; pointer-events:auto; z-index:2;
+    min-width:152px; padding:13px 30px;
     border:1px solid var(--squeegee-btn-line); border-radius:var(--radius-pill);
     background:var(--squeegee-btn-bg); color:var(--squeegee-btn-ink);
-    font-family:var(--font-sans); font-size:12px; cursor:pointer;
+    font-family:var(--font-sans); font-size:13.5px; cursor:pointer;
+    box-shadow:0 6px 20px var(--shade-60);
   }
 
   /* ---------- 自定义画面：入口 / 画幅调整 ---------- */
   .custom-entry{
-    pointer-events:auto; z-index:2; padding:8px 14px; border:1px solid var(--enter-line);
-    border-radius:var(--radius-pill); background:transparent; color:var(--frost);
-    font-family:var(--font-sans); font-size:12px; cursor:pointer;
+    pointer-events:auto; z-index:2; margin-top:6px; padding:6px 12px;
+    border:1px solid var(--enter-line);
+    border-radius:var(--radius-pill); background:transparent; color:var(--muted);
+    font-family:var(--font-sans); font-size:11px; cursor:pointer;
   }
   .custom-modal{
     position:absolute; inset:0; z-index:30; display:none;
@@ -708,7 +711,7 @@
         { name:'布偶', fog:'assets/ragdoll-fog.png', video:'assets/ragdoll-after.mp4', dx:0.025, dy:0, icon:'cat' },
         { name:'橘白', fog:'assets/orange-fog.png', video:'assets/orange-after.mp4', dx:0.017, dy:-0.014, icon:'cat' },
         { name:'金渐层', fog:'assets/golden-fog.png', video:'assets/golden-after.mp4', dx:0, dy:0, icon:'cat' },
-        { name:'白猫', fog:'assets/white-fog.png', video:'assets/white-after.mp4', dx:0, dy:0, icon:'cat' },
+        { name:'白猫', fog:'assets/white-fog.png', video:'assets/white-after.mp4', dx:0, dy:0, icon:'cat', live:true },
         { name:'黑猫', fog:'assets/black-fog.png', video:'assets/black-after.mp4', dx:0, dy:0, icon:'cat' },
         { name:'暹罗', fog:'assets/siamese-fog.png', video:'assets/siamese-after.mp4', dx:-0.023, dy:0.014, icon:'cat' }
       ]
@@ -744,7 +747,7 @@
         { name:'喷泉', fog:'assets/fountain-fog.png?v=2', video:'assets/fountain-after.mp4', dx:0, dy:0, icon:'fountain' },
         { name:'虞美人', fog:'assets/poppy-fog.png', video:'assets/poppy-after.mp4', dx:0.0208, dy:0.0105, icon:'poppy' },
         { name:'鸭子', fog:'assets/duck-fog.png', video:'assets/duck-after.mp4', dx:0, dy:0, icon:'duck' },
-        { name:'蝴蝶', fog:'assets/butterfly-fog.png', video:'assets/butterfly-after.mp4', dx:-0.0167, dy:0, icon:'butterfly' },
+        { name:'蝴蝶', fog:'assets/butterfly-fog.png', video:'assets/butterfly-after.mp4', dx:-0.0167, dy:0, icon:'butterfly', live:true },
         { name:'白花', fog:'assets/whiteflower-fog.png', video:'assets/whiteflower-after.mp4', dx:0.0187, dy:0.0129, icon:'whiteflower' },
         { name:'彩云', fog:'assets/cloud-fog.png', video:'assets/cloud-after.mp4', dx:0, dy:0, icon:'cloud' }
       ]
@@ -1375,7 +1378,25 @@
       customFogReady = true;
     }else{
       const sc = scenes[sceneIndex];
-      drawCover(c, beforeImg, W, H, W * sc.dx, H * sc.dy);
+      if(sc.live){
+        // 「雾层 + 视频」：雾层不再整块盖死画面，改成半透明叠在正在播放的视频上，
+        // 没擦之前视频就在雾后面继续动，擦开的地方变清晰。
+        c.save();
+        c.globalAlpha = 0.68;
+        drawCover(c, beforeImg, W, H, W * sc.dx, H * sc.dy);
+        c.restore();
+        // 补一层水汽与薄白纱，让它像起雾的玻璃，而不是半透明的照片
+        if(vaporImg.complete && vaporImg.naturalWidth){
+          c.save();
+          c.globalAlpha = 0.58;
+          c.drawImage(vaporImg, 0, 0, W, H);
+          c.restore();
+        }
+        c.fillStyle = 'rgba(248,251,253,.22)';
+        c.fillRect(0, 0, W, H);
+      }else{
+        drawCover(c, beforeImg, W, H, W * sc.dx, H * sc.dy);
+      }
     }
 
     // 额外的冷凝磨砂层
