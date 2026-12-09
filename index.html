@@ -358,6 +358,44 @@
     border-radius:var(--radius-pill); font-size:11px; color:var(--frost);
   }
 
+  /* ---------- 自定义画面：入口 / 画幅调整 ---------- */
+  .custom-entry{
+    pointer-events:auto; z-index:2; padding:8px 14px; border:1px solid var(--enter-line);
+    border-radius:var(--radius-pill); background:var(--squeegee-btn-bg); color:var(--squeegee-btn-ink);
+    font-family:var(--font-sans); font-size:12px; cursor:pointer;
+  }
+  .custom-modal{
+    position:absolute; inset:0; z-index:30; display:none;
+    align-items:center; justify-content:center; padding:20px;
+    background:var(--veil-outer); pointer-events:auto;
+  }
+  .custom-modal.open{ display:flex; }
+  .crop-card{
+    width:min(100%, 360px); display:flex; flex-direction:column; gap:14px;
+    padding:18px; border:1px solid var(--line-soft); border-radius:20px;
+    background:var(--glass-strong); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+  }
+  .crop-head{ text-align:center; }
+  .crop-head h2{ margin:0; font-family:var(--font-serif); font-size:17px; color:var(--ink); }
+  .crop-head p{ margin:6px 0 0; font-size:11px; line-height:1.6; color:var(--muted); }
+  .crop-stage{
+    position:relative; width:100%; aspect-ratio:9/13; overflow:hidden;
+    border:1px solid var(--line-soft); border-radius:14px; background:var(--frame-bg);
+  }
+  .crop-stage canvas{ position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  .crop-hint{
+    position:absolute; left:50%; bottom:8px; transform:translateX(-50%);
+    padding:4px 10px; border-radius:var(--radius-pill); font-size:10px;
+    color:var(--frost); background:var(--glass); white-space:nowrap; pointer-events:none;
+  }
+  .crop-zoom{ display:flex; align-items:center; gap:10px; font-size:11px; color:var(--muted); }
+  .crop-zoom input{ flex:1; accent-color:var(--accent); cursor:pointer; }
+  .crop-actions{ display:flex; gap:8px; }
+  .crop-actions .btn{ flex:1; min-height:40px; font-size:12px; }
+  .crop-error{ min-height:14px; text-align:center; font-size:11px; color:var(--danger); }
+  /* 自定义媒体源：不显示，但仍解码播放以驱动底层 canvas 绘制与音频 */
+  .custom-source{ position:absolute; left:-9999px; top:-9999px; width:2px; height:2px; opacity:0; pointer-events:none; }
+
 
   .scene-line{ display:flex; flex-direction:column; align-items:center; gap:4px; width:100%; }
   .scene-switch{ display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:5px; width:min(100%, 316px); }
@@ -442,6 +480,10 @@
     <audio id="candleAudio" loop preload="none" src="assets/candle.mp3"></audio>
     <audio id="dropAudio0" preload="auto" src="assets/water-drop.wav?v=2"></audio>
     <audio id="dropAudio1" preload="auto" src="assets/water-drop.wav?v=2"></audio>
+    <!-- 自定义画面：底层绘制画布 + 隐藏的媒体源（图片/GIF/视频，仍播放以驱动帧与音频） -->
+    <canvas id="customCanvas" aria-hidden="true" style="display:none"></canvas>
+    <img id="customImage" class="custom-source" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+    <video id="customVideo" class="custom-source" playsinline preload="auto" aria-hidden="true"></video>
     <canvas id="fogCanvas" aria-hidden="true"></canvas>
     <canvas id="fxCanvas" aria-hidden="true"></canvas>
     <div class="glare"></div>
@@ -481,6 +523,7 @@
           <button class="btn squeegee-btn" id="squeegeeBtn" aria-pressed="false">刮水器：关</button>
         </div>
         <div class="btn-line">
+          <button class="btn" id="customBtn">我的画面</button>
           <button class="btn" id="refogBtn">哈气起雾</button>
           <button class="btn" id="hideBtn">沉浸式</button>
           <button class="btn" id="breathBtn" aria-pressed="false">自动回雾：关</button>
@@ -501,7 +544,34 @@
         <button class="theme-btn" type="button" data-theme="3">花园</button>
       </div>
       <p id="startDesc">隔着一层水雾与露珠，朦胧里藏着一只温暖的小猫。<br>用指尖轻轻擦拭玻璃，让画面与声音慢慢清晰。<br>建议戴上耳机，听一会儿雨与呼噜。</p>
+      <button class="custom-entry" id="customEntryBtn" type="button">添加我的画面</button>
       <div class="enter">轻触开启</div>
+    </div>
+
+    <!-- 画幅调整弹窗 -->
+    <div class="custom-modal" id="customModal" role="dialog" aria-label="调整画幅">
+      <div class="crop-card">
+        <div class="crop-head">
+          <h2>添加我的画面</h2>
+          <p>选择一张图片、GIF 或 10 秒以内的视频<br>拖动调整位置，滑动调整大小，再开始擦玻璃</p>
+        </div>
+        <div class="crop-stage" id="cropStage">
+          <canvas id="cropCanvas"></canvas>
+          <span class="crop-hint" id="cropHint">拖动画面调整位置</span>
+        </div>
+        <div class="crop-zoom">
+          <span>画幅</span>
+          <input id="cropZoom" type="range" min="100" max="260" value="100" aria-label="画幅大小">
+          <span id="cropZoomVal">100%</span>
+        </div>
+        <div class="crop-error" id="cropError"></div>
+        <div class="crop-actions">
+          <button class="btn" id="cropPickBtn" type="button">选择文件</button>
+          <button class="btn" id="cropCancelBtn" type="button">取消</button>
+          <button class="btn squeegee-btn" id="cropUseBtn" type="button">使用此画面</button>
+        </div>
+        <input type="file" id="customFileInput" accept="image/*,video/*" hidden>
+      </div>
     </div>
   </div>
 </main>
@@ -524,6 +594,18 @@
   const fxCanvas = $('fxCanvas');
   const fogCtx = fogCanvas.getContext('2d');
   const fxCtx = fxCanvas.getContext('2d');
+  const customCanvas = $('customCanvas');
+  const customCtx = customCanvas.getContext('2d');
+  const customImage = $('customImage');
+  const customVideo = $('customVideo');
+  const customModal = $('customModal');
+  const cropCanvas = $('cropCanvas');
+  const cropCtx = cropCanvas.getContext('2d');
+  const cropZoom = $('cropZoom');
+  const cropZoomVal = $('cropZoomVal');
+  const cropError = $('cropError');
+  const cropHint = $('cropHint');
+  const customFileInput = $('customFileInput');
   const progressFill = $('progressFill');
   const progressText = $('progressText');
   const startOverlay = $('startOverlay');
@@ -643,10 +725,31 @@
   let baseVideos = videosByTheme[0];
   let beforeImg = beforeImgs[0];
   let baseVideo = baseVideos[0];
-  const rainOn = () => themeIndex === 0;
-  const candleOn = () => themeIndex === 0 && sceneIndex === 2;
+  const rainOn = () => !customMode && themeIndex === 0;
+  const candleOn = () => !customMode && themeIndex === 0 && sceneIndex === 2;
+  // ---------- 自定义画面状态 ----------
+  // customMode 开启时，底层改由 customCanvas 逐帧绘制用户媒体，雾层从首帧现场合成；
+  // 四主题逻辑完全保留，点「前往下一主题」或「我的画面」可退出。
+  let customMode = false;
+  let customMedia = null;            // 正在使用的 HTMLImageElement / HTMLVideoElement
+  let customKind = 'image';          // 'image'（含 GIF）或 'video'
+  let customReady = false;           // 素材是否已加载可绘制
+  let customFogReady = false;        // 雾层是否已就绪
+  let customUrl = '';                // 当前 objectURL，切换时释放
+  let customZoom = 1;                // 画幅缩放 1..2.6
+  let customPanX = 0, customPanY = 0; // 画幅偏移（画面宽高比例，-0.5..0.5）
+  let cropZoomTmp = 1, cropPanXTmp = 0, cropPanYTmp = 0; // 弹窗里未确认的临时画幅
+  let cropMedia = null;              // 弹窗里待确认的素材
+  let cropKind = 'image';
+  let cropReady = false;
+  let cropUrl = '';
+  let cropDrag = null;
+
   const fogSource = document.createElement('canvas');
   const fogSourceCtx = fogSource.getContext('2d');
+  // 自定义画面：先把媒体帧按画幅画到离屏画布，再模糊合成雾层
+  const fogMediaCanvas = document.createElement('canvas');
+  const fogMediaCtx = fogMediaCanvas.getContext('2d');
   // 刮水器写实刀头（用户提供的商品图抠图，透明底）。刮条水平在下、手柄朝上。
   const squeegeeToolImg = new Image();
   squeegeeToolImg.src = 'assets/squeegee-tool.png';
@@ -930,7 +1033,11 @@
     }else{
       // 原生播放：只让当前画面出声，其余全部静音，避免跨主题多路叠在一起
       allVideos.forEach(v => { v.muted = true; });
-      if(baseVideo){ baseVideo.muted = muted; baseVideo.volume = muted ? 0 : Math.min(1, volume); }
+      if(baseVideo && !customMode){ baseVideo.muted = muted; baseVideo.volume = muted ? 0 : Math.min(1, volume); }
+    }
+    if(customMode && customKind === 'video'){
+      customVideo.muted = muted;
+      customVideo.volume = muted ? 0 : Math.min(1, volume);
     }
     if(!masterGain) return;
     masterGain.gain.setTargetAtTime(muted ? 0 : volume, t, 0.05);
@@ -1135,12 +1242,47 @@
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
   }
 
+  // 自定义素材：cover 铺满 + 画幅缩放 zoom + 平移 pan（pan 以可移动范围的比例计）。
+  // 底层绘制与雾层首帧合成共用本函数，保证擦开前后严格对齐。
+  function drawMediaCover(ctx, media, w, h, zoom, panX, panY){
+    const iw = media.videoWidth || media.naturalWidth || media.width;
+    const ih = media.videoHeight || media.naturalHeight || media.height;
+    if(!iw || !ih) return;
+    let sw = iw, sh = ih;
+    const ir = iw/ih, cr = w/h;
+    if(ir > cr) sw = ih*cr; else sh = iw/cr;
+    // zoom>1：从 cover 区域里再裁一块更小的源区放大
+    sw /= zoom; sh /= zoom;
+    const slackX = iw - sw, slackY = ih - sh;
+    const sx = slackX/2 + panX*slackX/2;
+    const sy = slackY/2 + panY*slackY/2;
+    ctx.drawImage(media, sx, sy, sw, sh, 0, 0, w, h);
+  }
+
   function buildFogSource(){
     const c = fogSourceCtx;
     c.setTransform(DPR, 0, 0, DPR, 0, 0);
     c.clearRect(0, 0, W, H);
-    const sc = scenes[sceneIndex];
-    drawCover(c, beforeImg, W, H, W * sc.dx, H * sc.dy);
+    if(customMode && customReady && customMedia){
+      // 自定义画面：把媒体当前帧按画幅画到离屏画布，再模糊 + 白纱合成雾层。
+      // 用与底层 drawMediaCover 完全相同的参数，保证擦开前后对齐。
+      fogMediaCanvas.width = fogCanvas.width; fogMediaCanvas.height = fogCanvas.height;
+      fogMediaCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      fogMediaCtx.clearRect(0, 0, W, H);
+      drawMediaCover(fogMediaCtx, customMedia, W, H, customZoom, customPanX, customPanY);
+      c.save();
+      c.filter = 'blur(' + Math.max(5, Math.round(W*0.016)) + 'px)';
+      // 源图内缩一点再放大，避免模糊时边缘露出透明
+      const inset = Math.round(W*DPR*0.03);
+      c.drawImage(fogMediaCanvas, inset, inset, fogMediaCanvas.width-inset*2, fogMediaCanvas.height-inset*2, 0, 0, W, H);
+      c.restore();
+      c.fillStyle = 'rgba(249,252,253,.34)';
+      c.fillRect(0, 0, W, H);
+      customFogReady = true;
+    }else{
+      const sc = scenes[sceneIndex];
+      drawCover(c, beforeImg, W, H, W * sc.dx, H * sc.dy);
+    }
 
     // 额外的冷凝磨砂层
     const grad = c.createLinearGradient(0, 0, 0, H);
@@ -1185,9 +1327,10 @@
     W = Math.round(rect.width);
     H = Math.round(rect.height);
 
-    [fogCanvas, fxCanvas].forEach(cv => {
+    [customCanvas, fogCanvas, fxCanvas].forEach(cv => {
       cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
     });
+    customCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
     fogCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
     fxCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
     fogSource.width = Math.round(W*DPR);
@@ -1222,7 +1365,7 @@
     progressText.textContent = pct + '%';
     if(audioReady){
       const t = audioCtx.currentTime;
-      purrMaster.gain.setTargetAtTime(themeIndex === 0 ? Math.min(0.15, pct/100*0.17) : 0, t, 0.5);
+      purrMaster.gain.setTargetAtTime(!customMode && themeIndex === 0 ? Math.min(0.15, pct/100*0.17) : 0, t, 0.5);
       ambientFilter.frequency.setTargetAtTime(520 + pct*6, t, 0.8);
     }
   }
@@ -1307,9 +1450,10 @@
 
   function isInteractiveArea(x, y){
     const nx = x/W, ny = y/H;
-    // 猫猫主题点在猫脸附近；花园主题整幅画面都可互动
-    const cx = themeIndex === 0 ? 0.52 : 0.5, cy = themeIndex === 0 ? 0.30 : 0.46;
-    const rx = themeIndex === 0 ? 0.34 : 0.52, ry = themeIndex === 0 ? 0.27 : 0.5;
+    // 猫猫主题点在猫脸附近；其余主题（含自定义画面）整幅都可互动
+    const isCat = !customMode && themeIndex === 0;
+    const cx = isCat ? 0.52 : 0.5, cy = isCat ? 0.30 : 0.46;
+    const rx = isCat ? 0.34 : 0.52, ry = isCat ? 0.27 : 0.5;
     const dx = (nx - cx)/rx, dy = (ny - cy)/ry;
     return dx*dx + dy*dy <= 1;
   }
@@ -1399,13 +1543,13 @@
 
   function reactAt(x, y){
     playDrop();
-    const lines = themeIndex === 0 ? CAT_LINES : themeIndex === 1 ? SNOW_LINES : themeIndex === 2 ? DREAM_LINES : GARDEN_LINES;
+    const lines = customMode ? CAT_LINES : themeIndex === 0 ? CAT_LINES : themeIndex === 1 ? SNOW_LINES : themeIndex === 2 ? DREAM_LINES : GARDEN_LINES;
     bubble.textContent = lines[Math.floor(Math.random()*lines.length)];
     const bw = bubble.offsetWidth || 96;
     bubble.style.left = Math.max(bw/2 + 8, Math.min(W - bw/2 - 8, x)) + 'px';
     bubble.style.top = Math.max(58, y - 24) + 'px';
     bubble.classList.remove('show'); void bubble.offsetWidth; bubble.classList.add('show');
-    if(themeIndex === 0) spawnHearts(x, y);
+    if(customMode || themeIndex === 0) spawnHearts(x, y);
     else if(themeIndex === 1) spawnSnow(x, y);
     else if(themeIndex === 2) spawnStars(x, y);
     else spawnFlowers(x, y);
@@ -1494,6 +1638,165 @@
   // 动效收敛：不再注入涟漪/入场/tick 等装饰动效，
   // 交互反馈只由 CSS 状态变化承担（hover 变深、按下 1px 下沉、状态光晕）。
 
+
+  // ---------- 自定义画面：导入 / 画幅调整 / 进出模式 ----------
+  function releaseUrl(url){ if(url){ try{ URL.revokeObjectURL(url); }catch(err){} } }
+
+  function openCustomModal(){
+    if(!started){ /* 首页时保持开始层在底下，弹窗 z-index 更高即可 */ }
+    cropError.textContent = '';
+    cropZoom.value = '100'; cropZoomVal.textContent = '100%';
+    cropZoomTmp = 1; cropPanXTmp = 0; cropPanYTmp = 0;
+    customModal.classList.add('open');
+  }
+  function closeCustomModal(){
+    customModal.classList.remove('open');
+    // 取消时丢弃未确认的临时素材
+    if(cropUrl && cropUrl !== customUrl){ releaseUrl(cropUrl); cropUrl = ''; }
+    cropMedia = null; cropReady = false; cropDrag = null;
+  }
+
+  function handlePickedFile(file){
+    cropError.textContent = '';
+    if(!file){ return; }
+    const isVideo = /^video\//.test(file.type);
+    const isImage = /^image\//.test(file.type);
+    if(!isVideo && !isImage){ cropError.textContent = '请选择图片或视频文件'; return; }
+    let media;
+    if(isVideo){
+      media = document.createElement('video');
+      media.playsInline = true; media.preload = 'auto'; media.muted = true;
+    }else{
+      media = new Image();
+    }
+    const url = URL.createObjectURL(file);
+    const ok = () => {
+      if(isVideo && media.duration && media.duration > 10.5){
+        cropError.textContent = '视频请控制在 10 秒以内';
+        releaseUrl(url);
+        return;
+      }
+      if(cropUrl && cropUrl !== customUrl) releaseUrl(cropUrl);
+      cropUrl = url;
+      cropMedia = media; cropKind = isVideo ? 'video' : 'image';
+      cropReady = true;
+      cropHint.textContent = isVideo ? '视频将循环播放 · 拖动调整位置' : '拖动画面调整位置';
+      renderCropPreview();
+    };
+    const fail = () => { cropError.textContent = '无法读取该文件，请换一个试试'; releaseUrl(url); };
+    if(isVideo){
+      media.addEventListener('loadedmetadata', ok, {once:true});
+      media.addEventListener('error', fail, {once:true});
+      media.src = url; media.load();
+    }else{
+      media.onload = ok; media.onerror = fail; media.src = url;
+    }
+  }
+
+  function renderCropPreview(){
+    const r = cropCanvas.getBoundingClientRect();
+    if(!r.width || !r.height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cropCanvas.width = Math.round(r.width*dpr); cropCanvas.height = Math.round(r.height*dpr);
+    cropCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cropCtx.clearRect(0, 0, r.width, r.height);
+    if(cropReady && cropMedia){
+      drawMediaCover(cropCtx, cropMedia, r.width, r.height, cropZoomTmp, cropPanXTmp, cropPanYTmp);
+    }else{
+      cropCtx.fillStyle = 'rgba(255,255,255,.05)';
+      cropCtx.fillRect(0, 0, r.width, r.height);
+    }
+  }
+
+  // 画幅拖动：pan 以可移动范围的比例计，限制在 -1..1
+  function cropPointerPos(e){
+    const r = cropCanvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
+  }
+  cropCanvas.addEventListener('pointerdown', e => {
+    if(!cropReady) return;
+    e.preventDefault();
+    const p = cropPointerPos(e);
+    cropDrag = { x: p.x, y: p.y, panX: cropPanXTmp, panY: cropPanYTmp };
+    try{ cropCanvas.setPointerCapture(e.pointerId); }catch(err){}
+  });
+  cropCanvas.addEventListener('pointermove', e => {
+    if(!cropDrag) return;
+    const p = cropPointerPos(e);
+    // 拖动方向与画面移动方向一致：源区采样反向，所以 pan 取反
+    cropPanXTmp = Math.max(-1, Math.min(1, cropDrag.panX - (p.x - cropDrag.x)/p.w*2));
+    cropPanYTmp = Math.max(-1, Math.min(1, cropDrag.panY - (p.y - cropDrag.y)/p.h*2));
+    renderCropPreview();
+  });
+  const endCropDrag = () => { cropDrag = null; };
+  cropCanvas.addEventListener('pointerup', endCropDrag);
+  cropCanvas.addEventListener('pointercancel', endCropDrag);
+  cropZoom.addEventListener('input', () => {
+    cropZoomTmp = Number(cropZoom.value)/100;
+    cropZoomVal.textContent = cropZoom.value + '%';
+    renderCropPreview();
+  });
+
+  // 确认使用：把临时素材切换为正式素材，进入自定义模式并重新起雾
+  function useCustomMedia(){
+    if(!cropReady || !cropMedia){ cropError.textContent = '请先选择一个图片或视频'; return; }
+    // 释放上一份正式素材
+    if(customVideo) { try{ customVideo.pause(); }catch(err){} customVideo.removeAttribute('src'); customVideo.load(); }
+    if(customUrl) releaseUrl(customUrl);
+    customUrl = cropUrl; cropUrl = '';
+    customMedia = cropMedia; customKind = cropKind;
+    customZoom = cropZoomTmp; customPanX = cropPanXTmp; customPanY = cropPanYTmp;
+    customReady = true; customFogReady = false;
+    cropMedia = null; cropReady = false; cropDrag = null;
+
+    customMode = true;
+    customCanvas.style.display = 'block';
+    // 隐藏所有预置视频，避免声音叠加
+    allVideos.forEach(v => { try{ v.pause(); }catch(err){} v.classList.remove('active'); v.muted = true; });
+    customImage.style.display = 'none'; customVideo.style.display = 'none';
+    if(customKind === 'video'){
+      customVideo.src = customUrl; customVideo.loop = true; customVideo.muted = muted;
+      customVideo.volume = muted ? 0 : volume;
+      customVideo.style.display = 'block';
+      try{ const p = customVideo.play(); if(p && p.catch) p.catch(()=>{}); }catch(err){}
+    }else{
+      customImage.src = customUrl;
+    }
+    // HUD 同步：显示自定义标题、隐藏主题按钮
+    themeTitle.innerHTML = '我的画面<small>Foggy window · custom</small>';
+    sceneSwitch.innerHTML = '';
+    sceneSwitch.style.display = 'none';
+    themeNextBtn.style.display = '';
+    themeNextBtn.textContent = '返回主题';
+    themeNextBtn.setAttribute('aria-label', '返回四主题');
+    bubble.classList.remove('show');
+    closeCustomModal();
+    applyVolume();
+    if(imagesReady){
+      resize();
+      if(customVideo && customKind === 'video'){ try{ const p = customVideo.play(); if(p && p.catch) p.catch(()=>{}); }catch(err){} }
+    }
+    // 从首页导入时游戏尚未开始：用这次真实手势一并解锁音频、显示 HUD
+    if(!started) begin();
+    lastInteraction = performance.now();
+  }
+
+  // 退出自定义模式，回到四主题当前主题
+  function exitCustomMode(){
+    if(!customMode) return;
+    customMode = false; customReady = false; customFogReady = false;
+    try{ customVideo.pause(); }catch(err){}
+    customVideo.removeAttribute('src'); customVideo.load(); customImage.removeAttribute('src');
+    if(customUrl){ releaseUrl(customUrl); customUrl = ''; }
+    customMedia = null;
+    customCanvas.style.display = 'none';
+    customCtx.clearRect(0, 0, W, H);
+    sceneSwitch.style.display = '';
+    themeNextBtn.style.display = '';
+    renderSceneButtons();
+    applyScene(0);
+    themeTitle.innerHTML = THEMES[themeIndex].title + '<small>' + THEMES[themeIndex].subtitle + '</small>';
+  }
 
   // 首页画面切换：按猫咪品种命名
   function applyScene(index){
@@ -1643,8 +1946,35 @@
   themeNextBtn.addEventListener('keydown', stopNextBubble);
   themeNextBtn.addEventListener('click', e => {
     e.stopPropagation();
+    if(customMode){ exitCustomMode(); return; }
     selectTheme((themeIndex + 1) % THEMES.length);
   });
+  // 自定义画面入口：首页与 HUD 都打开同一个画幅调整弹窗
+  const customEntryBtn = $('customEntryBtn');
+  const customBtn = $('customBtn');
+  const cropPickBtn = $('cropPickBtn');
+  const cropCancelBtn = $('cropCancelBtn');
+  const cropUseBtn = $('cropUseBtn');
+  const stopCustomBubble = e => e.stopPropagation();
+  [customEntryBtn, customBtn].forEach(btn => {
+    btn.addEventListener('pointerdown', stopCustomBubble);
+    btn.addEventListener('touchstart', stopCustomBubble, {passive:true});
+    btn.addEventListener('keydown', stopCustomBubble);
+    btn.addEventListener('click', e => { e.stopPropagation(); openCustomModal(); });
+  });
+  cropPickBtn.addEventListener('click', e => { e.stopPropagation(); customFileInput.click(); });
+  cropCancelBtn.addEventListener('click', e => { e.stopPropagation(); closeCustomModal(); });
+  cropUseBtn.addEventListener('click', e => { e.stopPropagation(); useCustomMedia(); });
+  customModal.addEventListener('pointerdown', stopCustomBubble);
+  customModal.addEventListener('click', stopCustomBubble);
+  customFileInput.addEventListener('change', e => {
+    e.stopPropagation();
+    const f = e.target.files && e.target.files[0];
+    handlePickedFile(f);
+    customFileInput.value = '';
+  });
+  window.addEventListener('resize', () => { if(customModal.classList.contains('open')) renderCropPreview(); });
+
   renderSceneButtons();
   startPreview.style.backgroundImage = 'url(' + THEMES[0].scenes[0].fog + ')';
 
@@ -1669,12 +1999,15 @@
       }
     }catch(err){}
     // 底图视频：保留原声（小猫叫声）循环播放，手势里触发以绕过自动播放限制
-    try{ allVideos.forEach(v => { if(v !== baseVideo){ try{ v.pause(); }catch(err){} } }); }catch(err){}
-    try{
-      allVideos.forEach(v => { v.muted = true; });
-      baseVideo.muted = muted; baseVideo.volume = muted ? 0 : volume;
-      const vp = baseVideo.play(); if(vp && vp.catch) vp.catch(()=>{});
-    }catch(err){}
+    // 自定义模式下预置视频全部停掉，声音交给自定义视频
+    try{ allVideos.forEach(v => { if(v !== baseVideo || customMode){ try{ v.pause(); }catch(err){} } }); }catch(err){}
+    if(!customMode){
+      try{
+        allVideos.forEach(v => { v.muted = true; });
+        baseVideo.muted = muted; baseVideo.volume = muted ? 0 : volume;
+        const vp = baseVideo.play(); if(vp && vp.catch) vp.catch(()=>{});
+      }catch(err){}
+    }
     startOverlay.classList.add('hide');
     hud.classList.remove('hidden');
     setTimeout(() => { startOverlay.style.display = 'none'; }, 650);
@@ -1816,6 +2149,12 @@
   function animate(now){
     const dt = Math.min(0.05, (now - lastFrame)/1000);
     lastFrame = now;
+
+    // 自定义画面底层：逐帧绘制用户媒体（视频/GIF 会动），静态图片则保持
+    if(customMode){
+      customCtx.clearRect(0, 0, W, H);
+      if(customReady && customMedia) drawMediaCover(customCtx, customMedia, W, H, customZoom, customPanX, customPanY);
+    }
 
     fxCtx.clearRect(0, 0, W, H);
 
