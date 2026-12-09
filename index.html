@@ -649,7 +649,7 @@
   const BRUSH = () => Math.max(6, W * 0.095 * brushScale);
 
   let pointerDown = false, lastX = 0, lastY = 0, downX = 0, downY = 0;
-  let hoverX = 0, hoverY = 0, hoverAngle = 0, hoverSeen = false;
+  let hoverX = 0, hoverY = 0, hoverSeen = false;
   let lastMoveTime = 0, lastWipeSound = 0, movedDist = 0;
   let lastInteraction = performance.now();
   let strokePoints = [], lastStrokeX = 0, lastStrokeY = 0;
@@ -659,6 +659,9 @@
   // 刮水器：宽矩形刮刀，面积远大于手指画笔，用于快速清掉大面和边角
   let squeegeeOn = false;
   let squeegeeCanvas = null, sqHalfW = 0, sqHalfH = 0, sqPad = 0;
+  // 写实图里 T 形握持点（手柄接刮条处）的相对位置；刀头朝向固定，不再随瞬时方向旋转
+  const SQ_GRIP_X = 0.46, SQ_GRIP_Y = 0.20;
+  const SQ_ANGLE = Math.PI / 2;
   let runners = [], sparkles = [], ripples = [];
   let refogging = false, refogT = 0, refogDur = 900, refogPrev = 0, refogPct = 0;
   let breathEnabled = false, idleRefogging = false;
@@ -1077,7 +1080,7 @@
     bc.beginPath(); bc.arc(brushR, brushR, brushR, 0, Math.PI*2); bc.fill();
   }
 
-  // 预渲染刮水器刀头：宽长条 + 四边柔化，擦除时按拖动方向旋转盖印
+  // 预渲染刮水器刀头：宽长条 + 四边柔化，擦除时按固定朝向盖印
   function buildSqueegee(){
     sqHalfW = Math.max(48, W * 0.26);
     sqHalfH = Math.max(10, W * 0.038);
@@ -1241,7 +1244,7 @@
     fogCtx.restore();
   }
 
-  // 标记一个与拖动方向垂直的宽矩形覆盖到的网格，供清晰度统计
+  // 标记固定朝向的宽矩形覆盖到的网格，供清晰度统计
   function markBladeGrid(cx, cy, angle){
     const cw = W/GRID_W, ch = H/GRID_H;
     const reach = Math.hypot(sqHalfW, sqHalfH);
@@ -1260,12 +1263,11 @@
     }
   }
 
-  // 刮水器：沿拖动方向盖印一串宽矩形，刀头长边始终垂直于运动方向，可快速刮过大面与边角
+  // 刮水器：沿拖动方向盖印一串宽矩形。刀头朝向固定（竖直握持姿势），不随瞬时方向旋转，避免挥动时整把刀乱晃
   function eraseSqueegee(x0, y0, x1, y1){
     const dx = x1-x0, dy = y1-y0;
     const dist = Math.hypot(dx, dy);
-    // 长边垂直于运动方向：局部 x 轴旋转到法线方向
-    const angle = dist > 0.01 ? Math.atan2(dy, dx) + Math.PI/2 : 0;
+    const angle = SQ_ANGLE;
     const steps = Math.max(1, Math.ceil(dist / (sqHalfH*0.9)));
     fogCtx.save();
     fogCtx.globalCompositeOperation = 'destination-out';
@@ -1428,11 +1430,9 @@
   // 记录轨迹点，实际擦除放到 requestAnimationFrame 里按帧合并，跟随手指更顺滑
   frame.addEventListener('pointermove', e => {
     const p = getPos(e);
-    // 刮水器开启时跟随指针显示刀头轮廓（含方向），不按下也能预览
+    // 刮水器开启时握持点跟随指针显示写实刀头，朝向固定，不按下也能预览
     if(squeegeeOn){
       hoverX = p.x; hoverY = p.y; hoverSeen = true;
-      const dx = p.x-lastX, dy = p.y-lastY;
-      if(Math.hypot(dx, dy) > 0.6) hoverAngle = Math.atan2(dy, dx) + Math.PI/2;
     }
     if(!pointerDown) return;
     const now = performance.now();
@@ -1795,16 +1795,16 @@
 
     fxCtx.clearRect(0, 0, W, H);
 
-    // 刮水器写实刀头：跟随指针，刮条（图片下缘长边）对齐擦除矩形的下沿，
-    // 图片随拖动方向旋转，长边始终垂直于运动方向；手柄朝上不遮挡已刮区域。
+    // 刮水器写实刀头：图片里 T 形握持点（手柄接刮条处）对准指针，
+    // 朝向固定为竖直刮条 + 水平手柄，移动时不旋转，只在画面上平移。
     if(squeegeeOn && hoverSeen && started && squeegeeToolImg.complete && squeegeeToolImg.naturalWidth){
       const drawW = sqHalfW * 2;
       const drawH = drawW * squeegeeToolImg.naturalHeight / squeegeeToolImg.naturalWidth;
       fxCtx.save();
       fxCtx.translate(hoverX, hoverY);
-      fxCtx.rotate(hoverAngle);
-      // 图片里刮条中心略在主体下缘，微调让刮条贴合擦除带中心
-      fxCtx.drawImage(squeegeeToolImg, -drawW/2, -drawH + sqHalfH*1.1, drawW, drawH);
+      fxCtx.rotate(SQ_ANGLE);
+      // 旋转后握持点落在指针：以图片中握持点的相对坐标做偏移
+      fxCtx.drawImage(squeegeeToolImg, -SQ_GRIP_X*drawW, -SQ_GRIP_Y*drawH, drawW, drawH);
       fxCtx.restore();
     }
 
