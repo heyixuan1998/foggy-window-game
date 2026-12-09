@@ -52,6 +52,9 @@
     --bar-to:#eaf8f2;
     --on-bg:rgba(146,214,216,.3);
     --on-line:rgba(190,240,240,.55);
+    --squeegee-btn-bg:rgba(255,255,255,.88);
+    --squeegee-btn-ink:#23434f;
+    --squeegee-btn-line:rgba(255,255,255,.85);
     --glow-0:rgba(191,230,232,0);
     --glow-1:rgba(191,230,232,.22);
     --shade-32:rgba(0,0,0,.32);
@@ -151,6 +154,8 @@
   .brush-line .ico{ font-size:15px; color:var(--accent); line-height:1; }
   .brush-line input{ width:70px; accent-color:var(--accent); cursor:pointer; }
   .brush-line #brushVal{ min-width:32px; text-align:right; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .brush-sep{ width:1px; align-self:stretch; background:var(--line); margin:2px 2px; }
+  .brush-line .squeegee-btn{ min-height:28px; padding:5px 10px; font-size:11px; }
   .btn-line{ display:flex; align-items:center; justify-content:center; gap:6px; flex-wrap:wrap; }
   .btn{
     pointer-events:auto; min-height:38px; padding:8px 5px;
@@ -169,6 +174,13 @@
     background:var(--on-bg); border-color:var(--on-line);
     animation:btnGlow 3s ease-in-out infinite;
   }
+  /* 刮水器按钮：浅白底，与其他浅灰按钮区分 */
+  .btn.squeegee-btn{
+    background:var(--squeegee-btn-bg); color:var(--squeegee-btn-ink);
+    border-color:var(--squeegee-btn-line); font-weight:600;
+  }
+  .btn.squeegee-btn:hover{ background:var(--squeegee-btn-bg); border-color:var(--snow); }
+  .btn.squeegee-btn.on{ background:var(--squeegee-btn-bg); border-color:var(--snow); }
   @keyframes btnGlow{
     0%,100%{ box-shadow:0 0 0 0 var(--glow-0); }
     50%{ box-shadow:0 0 14px 1px var(--glow-1); }
@@ -465,9 +477,10 @@
           <span class="ico" aria-hidden="true">✎</span>
           <input id="brushSlider" type="range" min="20" max="220" value="100" aria-label="画笔大小">
           <span id="brushVal">100%</span>
+          <span class="brush-sep" aria-hidden="true"></span>
+          <button class="btn squeegee-btn" id="squeegeeBtn" aria-pressed="false">刮水器：关</button>
         </div>
         <div class="btn-line">
-          <button class="btn" id="squeegeeBtn" aria-pressed="false">刮水器：关</button>
           <button class="btn" id="refogBtn">哈气起雾</button>
           <button class="btn" id="hideBtn">沉浸式</button>
           <button class="btn" id="breathBtn" aria-pressed="false">自动回雾：关</button>
@@ -659,9 +672,11 @@
   // 刮水器：宽矩形刮刀，面积远大于手指画笔，用于快速清掉大面和边角
   let squeegeeOn = false;
   let squeegeeCanvas = null, sqHalfW = 0, sqHalfH = 0, sqPad = 0;
-  // 写实图里 T 形握持点（手柄接刮条处）的相对位置；刀头朝向固定，不再随瞬时方向旋转
+  // 写实图里 T 形握持点（手柄接刮条处）的相对位置
   const SQ_GRIP_X = 0.46, SQ_GRIP_Y = 0.20;
-  const SQ_ANGLE = Math.PI / 2;
+  // 刀头只在竖直/水平两档间切换：横拖用竖直刀头、竖拖用水平刀头，一次拖动内锁定不晃
+  const SQ_ANGLE_V = Math.PI / 2, SQ_ANGLE_H = 0;
+  let sqAngle = SQ_ANGLE_V, sqAngleLocked = false;
   let runners = [], sparkles = [], ripples = [];
   let refogging = false, refogT = 0, refogDur = 900, refogPrev = 0, refogPct = 0;
   let breathEnabled = false, idleRefogging = false;
@@ -1263,11 +1278,11 @@
     }
   }
 
-  // 刮水器：沿拖动方向盖印一串宽矩形。刀头朝向固定（竖直握持姿势），不随瞬时方向旋转，避免挥动时整把刀乱晃
+  // 刮水器：沿拖动方向盖印一串宽矩形。刀头角度由本次拖动主轴决定（竖直/水平两档），拖動中不变
   function eraseSqueegee(x0, y0, x1, y1){
     const dx = x1-x0, dy = y1-y0;
     const dist = Math.hypot(dx, dy);
-    const angle = SQ_ANGLE;
+    const angle = sqAngle;
     const steps = Math.max(1, Math.ceil(dist / (sqHalfH*0.9)));
     fogCtx.save();
     fogCtx.globalCompositeOperation = 'destination-out';
@@ -1422,6 +1437,7 @@
     strokePoints.length = 0;
     lastMoveTime = performance.now(); movedDist = 0;
     lastInteraction = performance.now();
+    sqAngleLocked = false;
     try { frame.setPointerCapture(e.pointerId); } catch(err){}
     eraseSegment(p.x, p.y, p.x, p.y);
     // 不在按下瞬间放擦除声：轻点小猫时只应有水滴声，不该混进擦玻璃的沙沙声
@@ -1430,9 +1446,17 @@
   // 记录轨迹点，实际擦除放到 requestAnimationFrame 里按帧合并，跟随手指更顺滑
   frame.addEventListener('pointermove', e => {
     const p = getPos(e);
-    // 刮水器开启时握持点跟随指针显示写实刀头，朝向固定，不按下也能预览
+    // 刮水器开启时握持点跟随指针显示写实刀头
     if(squeegeeOn){
       hoverX = p.x; hoverY = p.y; hoverSeen = true;
+      // 本次拖动的角度在按下后的第一段位移锁定：横拖→竖直刀头，竖拖→水平刀头，避免逐帧乱晃
+      if(pointerDown && !sqAngleLocked){
+        const ax = Math.abs(p.x - downX), ay = Math.abs(p.y - downY);
+        if(Math.hypot(ax, ay) > 10){
+          sqAngle = ax >= ay ? SQ_ANGLE_V : SQ_ANGLE_H;
+          sqAngleLocked = true;
+        }
+      }
     }
     if(!pointerDown) return;
     const now = performance.now();
@@ -1796,13 +1820,13 @@
     fxCtx.clearRect(0, 0, W, H);
 
     // 刮水器写实刀头：图片里 T 形握持点（手柄接刮条处）对准指针，
-    // 朝向固定为竖直刮条 + 水平手柄，移动时不旋转，只在画面上平移。
+    // 横拖时刮条竖直、竖拖时刮条水平；一次拖动内角度锁定，不逐帧旋转。
     if(squeegeeOn && hoverSeen && started && squeegeeToolImg.complete && squeegeeToolImg.naturalWidth){
       const drawW = sqHalfW * 2;
       const drawH = drawW * squeegeeToolImg.naturalHeight / squeegeeToolImg.naturalWidth;
       fxCtx.save();
       fxCtx.translate(hoverX, hoverY);
-      fxCtx.rotate(SQ_ANGLE);
+      fxCtx.rotate(sqAngle);
       // 旋转后握持点落在指针：以图片中握持点的相对坐标做偏移
       fxCtx.drawImage(squeegeeToolImg, -SQ_GRIP_X*drawW, -SQ_GRIP_Y*drawH, drawW, drawH);
       fxCtx.restore();
