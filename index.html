@@ -791,6 +791,15 @@
   // 刮水器写实刀头（用户提供的商品图抠图，透明底）。刮条水平在下、手柄朝上。
   const squeegeeToolImg = new Image();
   squeegeeToolImg.src = 'assets/squeegee-tool.png';
+  // 自定义场景专用水汽层：从用户提供的水滴玻璃图提取，背景已调透明
+  const vaporImg = new Image();
+  vaporImg.src = 'assets/custom-vapor.png';
+  vaporImg.onload = () => {
+    if(customMode && customReady){
+      buildFogSource();
+      if(clearedCount === 0) resetFog();
+    }
+  };
 
   let W = 0, H = 0, DPR = 1, imagesReady = false;
   let started = false;
@@ -1351,6 +1360,13 @@
       soft.addColorStop(1, 'rgba(235,244,249,.18)');
       c.fillStyle = soft;
       c.fillRect(0, 0, W, H);
+      // 叠加水汽/水滴纹理：只保留透明水汽，不把原图灰底带进来
+      if(vaporImg.complete && vaporImg.naturalWidth){
+        c.save();
+        c.globalAlpha = 0.92;
+        c.drawImage(vaporImg, 0, 0, W, H);
+        c.restore();
+      }
       customFogReady = true;
     }else{
       const sc = scenes[sceneIndex];
