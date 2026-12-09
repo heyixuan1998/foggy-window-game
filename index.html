@@ -164,7 +164,7 @@
   .btn:hover{ background:var(--glass-strong); border-color:var(--line-strong); }
   .btn:active{ transform:translateY(1px); }
   .btn:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
-  /* 功能状态光晕：唯一的持续动效，提示「自动回雾」处于开启 */
+  /* 功能状态光晕：唯一的持续动效，提示「自动回雾 / 刮水器」处于开启 */
   .btn.on{
     background:var(--on-bg); border-color:var(--on-line);
     animation:btnGlow 3s ease-in-out infinite;
@@ -467,6 +467,7 @@
           <span id="brushVal">100%</span>
         </div>
         <div class="btn-line">
+          <button class="btn" id="squeegeeBtn" aria-pressed="false">刮水器：关</button>
           <button class="btn" id="refogBtn">哈气起雾</button>
           <button class="btn" id="hideBtn">沉浸式</button>
           <button class="btn" id="breathBtn" aria-pressed="false">自动回雾：关</button>
@@ -528,6 +529,7 @@
   const hud = $('hud');
   const restoreBtn = $('restoreBtn');
   const breathBtn = $('breathBtn');
+  const squeegeeBtn = $('squeegeeBtn');
   const refogBtn = $('refogBtn');
   const hideBtn = $('hideBtn');
   const brushSlider = $('brushSlider');
@@ -644,12 +646,16 @@
   const BRUSH = () => Math.max(6, W * 0.095 * brushScale);
 
   let pointerDown = false, lastX = 0, lastY = 0, downX = 0, downY = 0;
+  let hoverX = 0, hoverY = 0, hoverAngle = 0, hoverSeen = false;
   let lastMoveTime = 0, lastWipeSound = 0, movedDist = 0;
   let lastInteraction = performance.now();
   let strokePoints = [], lastStrokeX = 0, lastStrokeY = 0;
   let progressDirty = false, lastPct = -1;
 
   let brushCanvas = null, brushR = 0;
+  // 刮水器：宽矩形刮刀，面积远大于手指画笔，用于快速清掉大面和边角
+  let squeegeeOn = false;
+  let squeegeeCanvas = null, sqHalfW = 0, sqHalfH = 0, sqPad = 0;
   let runners = [], sparkles = [], ripples = [];
   let refogging = false, refogT = 0, refogDur = 900, refogPrev = 0, refogPct = 0;
   let breathEnabled = false, idleRefogging = false;
@@ -1068,6 +1074,32 @@
     bc.beginPath(); bc.arc(brushR, brushR, brushR, 0, Math.PI*2); bc.fill();
   }
 
+  // 预渲染刮水器刀头：宽长条 + 四边柔化，擦除时按拖动方向旋转盖印
+  function buildSqueegee(){
+    sqHalfW = Math.max(48, W * 0.26);
+    sqHalfH = Math.max(10, W * 0.038);
+    sqPad = Math.max(6, W * 0.03);
+    const w = (sqHalfW + sqPad) * 2, h = (sqHalfH + sqPad) * 2;
+    squeegeeCanvas = document.createElement('canvas');
+    squeegeeCanvas.width = Math.ceil(w * DPR);
+    squeegeeCanvas.height = Math.ceil(h * DPR);
+    const bc = squeegeeCanvas.getContext('2d');
+    bc.scale(DPR, DPR);
+    const vg = bc.createLinearGradient(0, 0, 0, h);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(sqPad/h, 'rgba(0,0,0,1)');
+    vg.addColorStop(1-sqPad/h, 'rgba(0,0,0,1)');
+    vg.addColorStop(1, 'rgba(0,0,0,0)');
+    bc.fillStyle = vg; bc.fillRect(0, 0, w, h);
+    bc.globalCompositeOperation = 'destination-in';
+    const hg = bc.createLinearGradient(0, 0, w, 0);
+    hg.addColorStop(0, 'rgba(0,0,0,0)');
+    hg.addColorStop(sqPad/w, 'rgba(0,0,0,1)');
+    hg.addColorStop(1-sqPad/w, 'rgba(0,0,0,1)');
+    hg.addColorStop(1, 'rgba(0,0,0,0)');
+    bc.fillStyle = hg; bc.fillRect(0, 0, w, h);
+  }
+
   // 雾层图与底图视频的猫脸对齐：照片相对视频略偏左，这里按画面比例做微小位移
   function drawCover(ctx, img, w, h, alignDx = 0, alignDy = 0){
     const ir = img.width / img.height, cr = w / h;
@@ -1142,6 +1174,7 @@
 
     buildFogSource();
     buildBrush();
+    buildSqueegee();
     resetFog();
     runners = [];
     for(let i=0;i<4;i++) runners.push(newRunner(Math.random()*H));
@@ -1190,6 +1223,7 @@
 
   // 擦除采用预渲染画笔盖印，比逐点创建径向渐变快得多
   function eraseSegment(x0, y0, x1, y1){
+    if(squeegeeOn){ eraseSqueegee(x0, y0, x1, y1); return; }
     const r = brushR;
     const dist = Math.hypot(x1-x0, y1-y0);
     const steps = Math.max(1, Math.ceil(dist / (r*0.5)));
@@ -1202,6 +1236,48 @@
       markGrid(x, y, r);
     }
     fogCtx.restore();
+  }
+
+  // 标记一个与拖动方向垂直的宽矩形覆盖到的网格，供清晰度统计
+  function markBladeGrid(cx, cy, angle){
+    const cw = W/GRID_W, ch = H/GRID_H;
+    const reach = Math.hypot(sqHalfW, sqHalfH);
+    const x0 = Math.max(0, Math.floor((cx-reach)/cw)), x1 = Math.min(GRID_W-1, Math.ceil((cx+reach)/cw));
+    const y0 = Math.max(0, Math.floor((cy-reach)/ch)), y1 = Math.min(GRID_H-1, Math.ceil((cy+reach)/ch));
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    for(let gy=y0; gy<=y1; gy++){
+      for(let gx=x0; gx<=x1; gx++){
+        const idx = gy*GRID_W + gx;
+        if(grid[idx]) continue;
+        const dx = (gx+0.5)*cw - cx, dy = (gy+0.5)*ch - cy;
+        // 旋转到刀头局部坐标，判断是否落在矩形内（留出柔边容差）
+        const lx = dx*cos + dy*sin, ly = -dx*sin + dy*cos;
+        if(Math.abs(lx) <= sqHalfW*0.96 && Math.abs(ly) <= sqHalfH*0.96){ grid[idx] = 1; clearedCount++; }
+      }
+    }
+  }
+
+  // 刮水器：沿拖动方向盖印一串宽矩形，刀头长边始终垂直于运动方向，可快速刮过大面与边角
+  function eraseSqueegee(x0, y0, x1, y1){
+    const dx = x1-x0, dy = y1-y0;
+    const dist = Math.hypot(dx, dy);
+    // 长边垂直于运动方向：局部 x 轴旋转到法线方向
+    const angle = dist > 0.01 ? Math.atan2(dy, dx) + Math.PI/2 : 0;
+    const steps = Math.max(1, Math.ceil(dist / (sqHalfH*0.9)));
+    fogCtx.save();
+    fogCtx.globalCompositeOperation = 'destination-out';
+    for(let i=0;i<=steps;i++){
+      const t = i/steps;
+      const x = x0 + dx*t, y = y0 + dy*t;
+      fogCtx.save();
+      fogCtx.translate(x, y);
+      fogCtx.rotate(angle);
+      fogCtx.drawImage(squeegeeCanvas, -(sqHalfW+sqPad), -(sqHalfH+sqPad), (sqHalfW+sqPad)*2, (sqHalfH+sqPad)*2);
+      fogCtx.restore();
+      markBladeGrid(x, y, angle);
+    }
+    fogCtx.restore();
+    progressDirty = true;
   }
 
   function getPos(e){
@@ -1348,8 +1424,14 @@
 
   // 记录轨迹点，实际擦除放到 requestAnimationFrame 里按帧合并，跟随手指更顺滑
   frame.addEventListener('pointermove', e => {
-    if(!pointerDown) return;
     const p = getPos(e);
+    // 刮水器开启时跟随指针显示刀头轮廓（含方向），不按下也能预览
+    if(squeegeeOn){
+      hoverX = p.x; hoverY = p.y; hoverSeen = true;
+      const dx = p.x-lastX, dy = p.y-lastY;
+      if(Math.hypot(dx, dy) > 0.6) hoverAngle = Math.atan2(dy, dx) + Math.PI/2;
+    }
+    if(!pointerDown) return;
     const now = performance.now();
     const dt = Math.max(1, now - lastMoveTime);
     const speed = Math.hypot(p.x-lastX, p.y-lastY)/dt*1000;
@@ -1379,6 +1461,7 @@
   }
   frame.addEventListener('pointerup', endPointer);
   frame.addEventListener('pointercancel', () => { pointerDown = false; });
+  frame.addEventListener('pointerleave', () => { hoverSeen = false; });
 
   // ---------- controls ----------
   // 动效收敛：不再注入涟漪/入场/tick 等装饰动效，
@@ -1640,6 +1723,15 @@
     buildBrush(); // 按新尺寸重建预渲染画笔
     lastInteraction = performance.now();
   });
+  squeegeeBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    squeegeeOn = !squeegeeOn;
+    squeegeeBtn.classList.toggle('on', squeegeeOn);
+    squeegeeBtn.textContent = '刮水器：' + (squeegeeOn ? '开' : '关');
+    squeegeeBtn.setAttribute('aria-pressed', String(squeegeeOn));
+    hoverSeen = false;
+    lastInteraction = performance.now();
+  });
   refogBtn.addEventListener('click', e => { e.stopPropagation(); startRefog(900, false); });
   breathBtn.addEventListener('click', e => {
     e.stopPropagation();
@@ -1699,6 +1791,22 @@
     lastFrame = now;
 
     fxCtx.clearRect(0, 0, W, H);
+
+    // 刮水器刀头轮廓：跟随指针，长边垂直于运动方向，提示即将刮过的宽条带
+    if(squeegeeOn && hoverSeen && started){
+      fxCtx.save();
+      fxCtx.translate(hoverX, hoverY);
+      fxCtx.rotate(hoverAngle);
+      fxCtx.strokeStyle = 'rgba(255,255,255,.55)';
+      fxCtx.lineWidth = 1.2;
+      fxCtx.strokeRect(-sqHalfW, -sqHalfH, sqHalfW*2, sqHalfH*2);
+      // 刀柄：从刀头一侧向外延伸的短线，呼应 T 形刮水器
+      fxCtx.beginPath();
+      fxCtx.moveTo(0, sqHalfH);
+      fxCtx.lineTo(0, sqHalfH + Math.min(26, H*0.05));
+      fxCtx.stroke();
+      fxCtx.restore();
+    }
 
     // 按帧合并擦除轨迹：跟随手指顺滑，避免高频事件里反复创建渐变
     if(strokePoints.length){
