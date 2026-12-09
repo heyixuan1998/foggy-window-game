@@ -406,7 +406,7 @@
     position:relative; width:100%; aspect-ratio:9/13; overflow:hidden;
     border:1px solid var(--line-soft); border-radius:14px; background:var(--frame-bg);
   }
-  .crop-stage canvas{ position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  .crop-stage canvas{ position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:auto; touch-action:none; }
   .crop-hint{
     position:absolute; left:50%; bottom:8px; transform:translateX(-50%);
     padding:4px 10px; border-radius:var(--radius-pill); font-size:10px;
@@ -1144,9 +1144,14 @@
     }catch(err){}
     try{
       allVideos.forEach(v => { if(v !== baseVideo){ try{ v.pause(); }catch(err){} } });
-      if(videoThroughWebAudio){ baseVideos.forEach(v => { v.muted = false; v.volume = 1; }); }
-      else if(baseVideo){ baseVideo.muted = muted; baseVideo.volume = muted ? 0 : volume; }
-      if(baseVideo){ const vp = baseVideo.play(); if(vp && vp.catch) vp.catch(()=>{}); }
+      if(customMode){
+        // 自定义场景绝不能把预置视频（猫叫）放出来
+        allVideos.forEach(v => { try{ v.pause(); }catch(err){} v.muted = true; });
+      }else{
+        if(videoThroughWebAudio){ baseVideos.forEach(v => { v.muted = false; v.volume = 1; }); }
+        else if(baseVideo){ baseVideo.muted = muted; baseVideo.volume = muted ? 0 : volume; }
+        if(baseVideo){ const vp = baseVideo.play(); if(vp && vp.catch) vp.catch(()=>{}); }
+      }
     }catch(err){}
   }
   function audiblePulse(ctx){
