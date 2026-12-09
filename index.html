@@ -634,6 +634,9 @@
   const candleOn = () => themeIndex === 0 && sceneIndex === 2;
   const fogSource = document.createElement('canvas');
   const fogSourceCtx = fogSource.getContext('2d');
+  // 刮水器写实刀头（用户提供的商品图抠图，透明底）。刮条水平在下、手柄朝上。
+  const squeegeeToolImg = new Image();
+  squeegeeToolImg.src = 'assets/squeegee-tool.png';
 
   let W = 0, H = 0, DPR = 1, imagesReady = false;
   let started = false;
@@ -1792,19 +1795,16 @@
 
     fxCtx.clearRect(0, 0, W, H);
 
-    // 刮水器刀头轮廓：跟随指针，长边垂直于运动方向，提示即将刮过的宽条带
-    if(squeegeeOn && hoverSeen && started){
+    // 刮水器写实刀头：跟随指针，刮条（图片下缘长边）对齐擦除矩形的下沿，
+    // 图片随拖动方向旋转，长边始终垂直于运动方向；手柄朝上不遮挡已刮区域。
+    if(squeegeeOn && hoverSeen && started && squeegeeToolImg.complete && squeegeeToolImg.naturalWidth){
+      const drawW = sqHalfW * 2;
+      const drawH = drawW * squeegeeToolImg.naturalHeight / squeegeeToolImg.naturalWidth;
       fxCtx.save();
       fxCtx.translate(hoverX, hoverY);
       fxCtx.rotate(hoverAngle);
-      fxCtx.strokeStyle = 'rgba(255,255,255,.55)';
-      fxCtx.lineWidth = 1.2;
-      fxCtx.strokeRect(-sqHalfW, -sqHalfH, sqHalfW*2, sqHalfH*2);
-      // 刀柄：从刀头一侧向外延伸的短线，呼应 T 形刮水器
-      fxCtx.beginPath();
-      fxCtx.moveTo(0, sqHalfH);
-      fxCtx.lineTo(0, sqHalfH + Math.min(26, H*0.05));
-      fxCtx.stroke();
+      // 图片里刮条中心略在主体下缘，微调让刮条贴合擦除带中心
+      fxCtx.drawImage(squeegeeToolImg, -drawW/2, -drawH + sqHalfH*1.1, drawW, drawH);
       fxCtx.restore();
     }
 
