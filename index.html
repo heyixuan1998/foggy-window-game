@@ -523,7 +523,7 @@
           <button class="btn squeegee-btn" id="squeegeeBtn" aria-pressed="false">刮水器：关</button>
         </div>
         <div class="btn-line">
-          <button class="btn" id="customBtn">我的画面</button>
+          <button class="btn" id="customBtn">自定义雾窗场景</button>
           <button class="btn" id="refogBtn">哈气起雾</button>
           <button class="btn" id="hideBtn">沉浸式</button>
           <button class="btn" id="breathBtn" aria-pressed="false">自动回雾：关</button>
@@ -544,7 +544,7 @@
         <button class="theme-btn" type="button" data-theme="3">花园</button>
       </div>
       <p id="startDesc">隔着一层水雾与露珠，朦胧里藏着一只温暖的小猫。<br>用指尖轻轻擦拭玻璃，让画面与声音慢慢清晰。<br>建议戴上耳机，听一会儿雨与呼噜。</p>
-      <button class="custom-entry" id="customEntryBtn" type="button">添加我的画面</button>
+      <button class="custom-entry" id="customEntryBtn" type="button">自定义雾窗场景</button>
       <div class="enter">轻触开启</div>
     </div>
 
@@ -552,7 +552,7 @@
     <div class="custom-modal" id="customModal" role="dialog" aria-label="调整画幅">
       <div class="crop-card">
         <div class="crop-head">
-          <h2>添加我的画面</h2>
+          <h2>自定义雾窗场景</h2>
           <p>选择一张图片、GIF 或 10 秒以内的视频<br>拖动调整位置，滑动调整大小，再开始擦玻璃</p>
         </div>
         <div class="crop-stage" id="cropStage">
@@ -1763,7 +1763,7 @@
       customImage.src = customUrl;
     }
     // HUD 同步：显示自定义标题、隐藏主题按钮
-    themeTitle.innerHTML = '我的画面<small>Foggy window · custom</small>';
+    themeTitle.innerHTML = '自定义雾窗场景<small>Foggy window · custom</small>';
     sceneSwitch.innerHTML = '';
     sceneSwitch.style.display = 'none';
     themeNextBtn.style.display = '';
