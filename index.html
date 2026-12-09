@@ -1107,7 +1107,7 @@
     }
     if(whiteNoiseGainNode){
       const on = !silent && customMode && whiteNoiseOn && !muted;
-      whiteNoiseGainNode.gain.setTargetAtTime(on ? whiteNoiseVol * 0.14 : 0, t, 0.05);
+      whiteNoiseGainNode.gain.setTargetAtTime(on ? whiteNoiseVol * 0.22 : 0, t, 0.05);
     }
     if(!masterGain) return;
     masterGain.gain.setTargetAtTime(silent || muted ? 0 : volume, t, 0.05);
@@ -1189,7 +1189,7 @@
     if(audioCtx.state === 'running'){
       if(!audioUnlocked){ audiblePulse(audioCtx); audioUnlocked = true; }
       if(unlockEl){ try{ unlockEl.pause(); }catch(err){} }
-      if(rainAudio && !rainViaBuffer && rainAudio.paused){ try{ const rp = rainAudio.play(); if(rp && rp.catch) rp.catch(()=>{}); }catch(err){} }
+      if(rainAudio && !rainViaBuffer && rainOn() && rainAudio.paused){ try{ const rp = rainAudio.play(); if(rp && rp.catch) rp.catch(()=>{}); }catch(err){} }
       return;
     }
     // 未就绪则短间隔重试若干次
@@ -1772,6 +1772,11 @@
       cropMedia = media; cropKind = isVideo ? 'video' : 'image';
       cropReady = true;
       cropHint.textContent = isVideo ? '视频循环播放 · 单指拖动 / 双指缩放' : '单指拖动 · 双指捏合缩放';
+      // 预览里就让视频真正循环播放，用户能看清动起来的效果（静音，声音交给白噪音）
+      if(isVideo){
+        media.loop = true; media.muted = true;
+        const vp = media.play(); if(vp && vp.catch) vp.catch(()=>{});
+      }
       renderCropPreview();
     };
     const fail = () => { cropError.textContent = '无法读取该文件，请换一个试试'; releaseUrl(url); };
@@ -1905,12 +1910,32 @@
     allVideos.forEach(v => { try{ v.pause(); }catch(err){} v.classList.remove('active'); v.muted = true; });
     customImage.style.display = 'none'; customVideo.style.display = 'none';
     if(customKind === 'video'){
+      // 弹窗里的临时元素只用于预览；正式播放必须交给 #customVideo，
+      // 并且绘制也用同一个元素 —— 画一个已暂停的副本就会出现「视频不动」。
+      const cropEl = cropMedia;
       customVideo.src = customUrl; customVideo.loop = true; customVideo.muted = true;
       customVideo.volume = 0;
       customVideo.style.display = 'block';
-      try{ const p = customVideo.play(); if(p && p.catch) p.catch(()=>{}); }catch(err){}
+      customVideo.load();
+      customMedia = customVideo;
+      const kick = () => {
+        if(!customMode || customKind !== 'video') return;
+        try{ const p = customVideo.play(); if(p && p.catch) p.catch(()=>{}); }catch(err){}
+        // 第一帧真正解码出来后再合成雾层，否则雾层会是空白
+        if(imagesReady && customVideo.readyState >= 2){
+          buildFogSource();
+          if(clearedCount === 0) resetFog();
+        }
+      };
+      customVideo.addEventListener('loadeddata', kick, {once:true});
+      kick();
+      if(cropEl && cropEl !== customVideo){
+        try{ cropEl.pause(); }catch(err){}
+        try{ cropEl.removeAttribute('src'); cropEl.load(); }catch(err){}
+      }
     }else{
       customImage.src = customUrl;
+      customMedia = cropMedia;
     }
     // HUD 同步：显示自定义标题、隐藏主题按钮
     themeTitle.innerHTML = '自定义雾窗场景<small>Foggy window · custom</small>';
@@ -2211,6 +2236,14 @@
   }
   // 首次真实触摸再补一次解锁，覆盖部分机型手势丢失的情况
   document.addEventListener('touchend', () => { unlockRetry = 0; unlockAudio(); }, {passive:true});
+  // 自定义视频守护：选文件会短暂切到后台，回来时系统可能把 video 挂起，
+  // 定期检查并恢复播放，避免画面卡在某一帧不动。
+  setInterval(() => {
+    if(!customMode || customKind !== 'video' || document.hidden || !started) return;
+    if(!customVideo || !customVideo.src) return;
+    if(!customVideo.paused) return;
+    try{ const p = customVideo.play(); if(p && p.catch) p.catch(()=>{}); }catch(err){}
+  }, 1200);
   // 雨声守护：个别手机系统仍会暂停背景音频，定期检测并自动恢复
   setInterval(() => {
     if(!started || document.hidden || !rainAudio || !rainOn()) return;
@@ -2249,12 +2282,20 @@
           if(candleOn()){ const cp = candleAudio.play(); if(cp && cp.catch) cp.catch(()=>{}); }
         }
       }catch(err){}
-      try{ allVideos.forEach(v => { if(v !== baseVideo){ try{ v.pause(); }catch(err){} } }); }catch(err){}
-      try{
-        if(videoThroughWebAudio){ baseVideos.forEach(v => { v.muted = false; v.volume = 1; }); }
-        else { baseVideo.muted = muted; baseVideo.volume = muted ? 0 : volume; }
-        const vp = baseVideo.play(); if(vp && vp.catch) vp.catch(()=>{});
-      }catch(err){}
+      if(customMode){
+        // 自定义场景：预置视频（猫叫）一律不播，背景只留白噪音
+        allVideos.forEach(v => { try{ v.pause(); }catch(err){} v.muted = true; });
+        if(customKind === 'video' && customVideo){
+          try{ const p = customVideo.play(); if(p && p.catch) p.catch(()=>{}); }catch(err){}
+        }
+      }else{
+        try{ allVideos.forEach(v => { if(v !== baseVideo){ try{ v.pause(); }catch(err){} } }); }catch(err){}
+        try{
+          if(videoThroughWebAudio){ baseVideos.forEach(v => { v.muted = false; v.volume = 1; }); }
+          else { baseVideo.muted = muted; baseVideo.volume = muted ? 0 : volume; }
+          const vp = baseVideo.play(); if(vp && vp.catch) vp.catch(()=>{});
+        }catch(err){}
+      }
     }
   });
 
