@@ -761,12 +761,14 @@
   let baseVideos = videosByTheme[0];
   let beforeImg = beforeImgs[0];
   let baseVideo = baseVideos[0];
-  const rainOn = () => !customMode && themeIndex === 0;
-  const candleOn = () => !customMode && themeIndex === 0 && sceneIndex === 2;
+  const rainOn = () => !customMode && !customAudition && themeIndex === 0;
+  const candleOn = () => !customMode && !customAudition && themeIndex === 0 && sceneIndex === 2;
   // ---------- 自定义画面状态 ----------
   // customMode 开启时，底层改由 customCanvas 逐帧绘制用户媒体，雾层从首帧现场合成；
   // 四主题逻辑完全保留，点「前往下一主题」或「我的画面」可退出。
   let customMode = false;
+  // 正在画幅弹窗里挑选/编辑素材：还没确认，但声音已经切成白噪音
+  let customAudition = false;
   let customMedia = null;            // 正在使用的 HTMLImageElement / HTMLVideoElement
   let customKind = 'image';          // 'image'（含 GIF）或 'video'
   let customReady = false;           // 素材是否已加载可绘制
@@ -847,7 +849,7 @@
   let candleBuffer = null, candleSrc = null, candleViaBuffer = false;
   // 烛火素材本身电平很低，需要放大才能在雨声之上听见
   const CANDLE_LEVEL = 2.2;
-  window.__audioState = () => ({mwa:mediaThroughWebAudio, vwa:videoThroughWebAudio, cwa:candleThroughWebAudio, viaBuf:rainViaBuffer, rainBuf:!!rainBuffer, candleBuf:!!candleBuffer, candleViaBuf:candleViaBuffer, dropBufs:dropBuffers.length, ctx:audioCtx && audioCtx.state, master:masterGain && masterGain.gain.value, rainGain:rainGainNode && rainGainNode.gain.value, candleGain:candleGainNode && candleGainNode.gain.value, whiteNoiseGain:whiteNoiseGainNode && whiteNoiseGainNode.gain.value, homeMode, customMode, videoGains:videoGainNodes.map(g=>g.gain.value)});
+  window.__audioState = () => ({mwa:mediaThroughWebAudio, vwa:videoThroughWebAudio, cwa:candleThroughWebAudio, viaBuf:rainViaBuffer, rainBuf:!!rainBuffer, candleBuf:!!candleBuffer, candleViaBuf:candleViaBuffer, dropBufs:dropBuffers.length, ctx:audioCtx && audioCtx.state, master:masterGain && masterGain.gain.value, rainGain:rainGainNode && rainGainNode.gain.value, candleGain:candleGainNode && candleGainNode.gain.value, whiteNoiseGain:whiteNoiseGainNode && whiteNoiseGainNode.gain.value, homeMode, customMode, customAudition, videoGains:videoGainNodes.map(g=>g.gain.value)});
   // 调试用：读主输出电平，确认真的在出声（0 表示静音）
   window.__audioLevel = () => {
     if(!audioCtx || !levelAnalyser) return -1;
@@ -1098,7 +1100,7 @@
     }else{
       // 原生播放：只让当前画面出声，其余全部静音，避免跨主题多路叠在一起
       allVideos.forEach(v => { v.muted = true; });
-      if(baseVideo && !customMode && !silent){ baseVideo.muted = muted; baseVideo.volume = muted ? 0 : Math.min(1, volume); }
+      if(baseVideo && !customMode && !customAudition && !silent){ baseVideo.muted = muted; baseVideo.volume = muted ? 0 : Math.min(1, volume); }
     }
     // 自定义场景用无版权白噪音替代素材自带音乐，避免视频背景音乐版权问题
     if(customMode && customKind === 'video'){
@@ -1106,7 +1108,7 @@
       customVideo.volume = 0;
     }
     if(whiteNoiseGainNode){
-      const on = !silent && customMode && whiteNoiseOn && !muted;
+      const on = !silent && (customMode || customAudition) && whiteNoiseOn && !muted;
       whiteNoiseGainNode.gain.setTargetAtTime(on ? whiteNoiseVol * 0.22 : 0, t, 0.05);
     }
     if(!masterGain) return;
@@ -1153,9 +1155,10 @@
     }catch(err){}
     try{
       allVideos.forEach(v => { if(v !== baseVideo){ try{ v.pause(); }catch(err){} } });
-      if(customMode){
-        // 自定义场景绝不能把预置视频（猫叫）放出来
+      if(customMode || customAudition){
+        // 自定义场景/正在挑图：预置视频（猫叫）绝不能放出来，声音只留白噪音
         allVideos.forEach(v => { try{ v.pause(); }catch(err){} v.muted = true; });
+        if(customMode && customKind === 'video'){ try{ const p = customVideo.play(); if(p && p.catch) p.catch(()=>{}); }catch(err){} }
       }else{
         if(videoThroughWebAudio){ baseVideos.forEach(v => { v.muted = false; v.volume = 1; }); }
         else if(baseVideo){ baseVideo.muted = muted; baseVideo.volume = muted ? 0 : volume; }
@@ -1338,32 +1341,34 @@
     const c = fogSourceCtx;
     c.setTransform(DPR, 0, 0, DPR, 0, 0);
     c.clearRect(0, 0, W, H);
-    if(customMode && customReady && customMedia){
-      // 自定义画面：把媒体当前帧按画幅画到离屏画布，再模糊 + 白纱合成雾层。
-      // 用与底层 drawMediaCover 完全相同的参数，保证擦开前后对齐。
-      fogMediaCanvas.width = fogCanvas.width; fogMediaCanvas.height = fogCanvas.height;
-      fogMediaCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
-      fogMediaCtx.clearRect(0, 0, W, H);
-      drawMediaCover(fogMediaCtx, customMedia, W, H, customZoom, customPanX, customPanY);
+    if(customMode && customReady){
+      // 自定义画面：雾层不再从视频首帧合成（那样没擦之前视频是静止的），
+      // 改成一层半透明磨砂直接盖在整个视频上 —— 视频在雾后面继续播放，
+      // 擦开的地方露出清晰画面。
+      const veil = c.createLinearGradient(0, 0, W, H);
+      veil.addColorStop(0, 'rgba(248,251,253,.62)');
+      veil.addColorStop(0.45, 'rgba(244,249,252,.55)');
+      veil.addColorStop(1, 'rgba(237,245,250,.64)');
+      c.fillStyle = veil;
+      c.fillRect(0, 0, W, H);
+      // 低频雾团：白纱有厚有薄，避免整块平涂的塑料感
+      let fseed = 20261209;
+      const frnd = () => { fseed = (fseed*1664525 + 1013904223) >>> 0; return fseed/4294967296; };
       c.save();
-      c.filter = 'blur(' + Math.max(8, Math.round(W*0.026)) + 'px)';
-      // 源图内缩一点再放大，避免模糊时边缘露出透明
-      const inset = Math.round(W*DPR*0.045);
-      c.drawImage(fogMediaCanvas, inset, inset, fogMediaCanvas.width-inset*2, fogMediaCanvas.height-inset*2, 0, 0, W, H);
+      c.filter = 'blur(' + Math.round(W*0.06) + 'px)';
+      for(let i=0;i<16;i++){
+        const bx = frnd()*W, by = frnd()*H, br = W*(0.18 + frnd()*0.24);
+        const g = c.createRadialGradient(bx, by, 0, bx, by, br);
+        g.addColorStop(0, 'rgba(252,254,255,' + (0.10 + frnd()*0.10).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(252,254,255,0)');
+        c.fillStyle = g;
+        c.fillRect(bx-br, by-br, br*2, br*2);
+      }
       c.restore();
-      c.fillStyle = 'rgba(249,252,253,.48)';
-      c.fillRect(0, 0, W, H);
-      // 自定义场景额外叠一层柔和奶雾，强化朦胧感但不盖死细节
-      const soft = c.createLinearGradient(0, 0, W, H);
-      soft.addColorStop(0, 'rgba(240,247,251,.16)');
-      soft.addColorStop(0.5, 'rgba(247,251,253,.10)');
-      soft.addColorStop(1, 'rgba(235,244,249,.18)');
-      c.fillStyle = soft;
-      c.fillRect(0, 0, W, H);
-      // 叠加水汽/水滴纹理：只保留透明水汽，不把原图灰底带进来
+      // 水汽与细水滴纹理：整幅平铺，不跟随视频内容
       if(vaporImg.complete && vaporImg.naturalWidth){
         c.save();
-        c.globalAlpha = 0.92;
+        c.globalAlpha = 0.94;
         c.drawImage(vaporImg, 0, 0, W, H);
         c.restore();
       }
@@ -1454,7 +1459,7 @@
     progressText.textContent = pct + '%';
     if(audioReady){
       const t = audioCtx.currentTime;
-      purrMaster.gain.setTargetAtTime(!customMode && themeIndex === 0 ? Math.min(0.15, pct/100*0.17) : 0, t, 0.5);
+      purrMaster.gain.setTargetAtTime(!customMode && !customAudition && themeIndex === 0 ? Math.min(0.15, pct/100*0.17) : 0, t, 0.5);
       ambientFilter.frequency.setTargetAtTime(520 + pct*6, t, 0.8);
     }
   }
@@ -1632,12 +1637,15 @@
 
   function reactAt(x, y){
     playDrop();
-    const lines = customMode ? CAT_LINES : themeIndex === 0 ? CAT_LINES : themeIndex === 1 ? SNOW_LINES : themeIndex === 2 ? DREAM_LINES : GARDEN_LINES;
-    bubble.textContent = lines[Math.floor(Math.random()*lines.length)];
-    const bw = bubble.offsetWidth || 96;
-    bubble.style.left = Math.max(bw/2 + 8, Math.min(W - bw/2 - 8, x)) + 'px';
-    bubble.style.top = Math.max(58, y - 24) + 'px';
-    bubble.classList.remove('show'); void bubble.offsetWidth; bubble.classList.add('show');
+    // 自定义场景只飘爱心，不弹文字气泡
+    if(!customMode){
+      const lines = themeIndex === 0 ? CAT_LINES : themeIndex === 1 ? SNOW_LINES : themeIndex === 2 ? DREAM_LINES : GARDEN_LINES;
+      bubble.textContent = lines[Math.floor(Math.random()*lines.length)];
+      const bw = bubble.offsetWidth || 96;
+      bubble.style.left = Math.max(bw/2 + 8, Math.min(W - bw/2 - 8, x)) + 'px';
+      bubble.style.top = Math.max(58, y - 24) + 'px';
+      bubble.classList.remove('show'); void bubble.offsetWidth; bubble.classList.add('show');
+    }
     if(customMode || themeIndex === 0) spawnHearts(x, y);
     else if(themeIndex === 1) spawnSnow(x, y);
     else if(themeIndex === 2) spawnStars(x, y);
@@ -1738,6 +1746,10 @@
     cropZoomTmp = 1; cropPanXTmp = 0; cropPanYTmp = 0;
     cropPointers.clear(); cropDrag = null; cropPinch = null;
     customModal.classList.add('open');
+    // 点开自定义就切到白噪音：预置视频（猫叫）、雨声、烛火全部停下
+    customAudition = true;
+    allVideos.forEach(v => { try{ v.pause(); }catch(err){} v.muted = true; });
+    applyVolume();
   }
   function closeCustomModal(){
     customModal.classList.remove('open');
@@ -1745,6 +1757,15 @@
     if(cropUrl && cropUrl !== customUrl){ releaseUrl(cropUrl); cropUrl = ''; }
     cropMedia = null; cropReady = false; cropDrag = null; cropPinch = null;
     cropPointers.clear();
+    // 没进入自定义场景（是取消）：恢复当前主题的原声与雨声
+    if(!customMode){
+      customAudition = false;
+      if(started){
+        allVideos.forEach(v => { v.muted = v !== baseVideo ? true : muted; });
+        try{ const p = baseVideo.play(); if(p && p.catch) p.catch(()=>{}); }catch(err){}
+      }
+      applyVolume();
+    }
   }
 
   function handlePickedFile(file){
@@ -1904,6 +1925,7 @@
     cropPointers.clear();
 
     customMode = true;
+    customAudition = false;
     noiseLine.classList.remove('hidden');
     customCanvas.style.display = 'block';
     // 隐藏所有预置视频，避免声音叠加
@@ -1960,6 +1982,7 @@
   function exitCustomMode(){
     if(!customMode) return;
     customMode = false; customReady = false; customFogReady = false;
+    customAudition = false;
     homeMode = false;
     noiseLine.classList.add('hidden');
     try{ customVideo.pause(); }catch(err){}
@@ -2282,10 +2305,10 @@
           if(candleOn()){ const cp = candleAudio.play(); if(cp && cp.catch) cp.catch(()=>{}); }
         }
       }catch(err){}
-      if(customMode){
-        // 自定义场景：预置视频（猫叫）一律不播，背景只留白噪音
+      if(customMode || customAudition){
+        // 自定义场景/正在挑图：预置视频（猫叫）一律不播，背景只留白噪音
         allVideos.forEach(v => { try{ v.pause(); }catch(err){} v.muted = true; });
-        if(customKind === 'video' && customVideo){
+        if(customMode && customKind === 'video' && customVideo){
           try{ const p = customVideo.play(); if(p && p.catch) p.catch(()=>{}); }catch(err){}
         }
       }else{
