@@ -1,0 +1,1793 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#102736">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%F0%9F%90%88%3C/text%3E%3C/svg%3E">
+<meta name="description" content="雾窗小猫：一款擦玻璃疗愈小游戏。隔着水雾与露珠擦亮玻璃，露出窗后温暖的小猫，配白噪音与呼噜声。">
+<title>雾窗小猫 · 擦玻璃疗愈小游戏</title>
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+<style>
+  /* Hallmark · v2.0.0 | scope: component (button & motion pass) | shape: preserved from fog-cat-demo | theme: existing fog-cat, motion character calm | motion: three primitives — button press, panel open, functional state glow | signature: the fogged window itself | sweep: sloplint after build */
+  /* critique: previous UI ran seven competing motion primitives (tap ripple, spring press, stagger-in, fab pulse, mute nudge, value tick, panel spring); this prototype keeps three and lets the healing scene stay quiet. */
+  /* waive 24b: canvas-game HUD keeps a few off-scale paddings for touch targets · waive 26b: no disabled control exists in this UI · dismiss F24: 1px edge plus soft shadow is the deliberate glass material */
+  :root{
+    --ink:#eaf3f7;
+    --muted:rgba(234,243,247,.62);
+    --glass:rgba(18,40,54,.46);
+    --glass-strong:rgba(14,32,45,.72);
+    --accent:#bfe6e8;
+    --radius-pill:999px;
+    --dur-micro:120ms;
+    --dur-short:220ms;
+    --dur-long:420ms;
+    --ease-out:cubic-bezier(.22,1,.36,1);
+    --ease-in:cubic-bezier(.4,0,1,1);
+    --ease-in-out:cubic-bezier(.4,0,.2,1);
+    --font-sans:"PingFang SC","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+    --font-serif:"Noto Serif SC","Source Han Serif SC","Songti SC",serif;
+    --line:rgba(255,255,255,.16);
+    --shade-60:rgba(0,0,0,.6);
+    --clear:rgba(255,255,255,0);
+    --line-soft:rgba(255,255,255,.14);
+    --line-strong:rgba(255,255,255,.28);
+    --line-fab:rgba(255,255,255,.18);
+    --danger:#ff9aa8;
+    --frost:#eaf8fa;
+    --snow:#ffffff;
+    --bg-1:#2c5064;
+    --bg-2:#163142;
+    --bg-3:#0a1a26;
+    --frame-bg:#0b1a24;
+    --glare-a:rgba(255,255,255,.10);
+    --glare-b:rgba(255,255,255,.05);
+    --edge-shade:rgba(6,22,32,.38);
+    --shade-70:rgba(0,0,0,.7);
+    --track:rgba(255,255,255,.2);
+    --scene-btn:rgba(255,255,255,.10);
+    --scene-btn-hover:rgba(255,255,255,.18);
+    --scene-btn-on:rgba(255,255,255,.26);
+    --bar-from:#8fd3d8;
+    --bar-to:#eaf8f2;
+    --on-bg:rgba(146,214,216,.3);
+    --on-line:rgba(190,240,240,.55);
+    --glow-0:rgba(191,230,232,0);
+    --glow-1:rgba(191,230,232,.22);
+    --shade-32:rgba(0,0,0,.32);
+    --line-open:rgba(255,255,255,.3);
+    --shade-42:rgba(0,0,0,.42);
+    --hover-veil:rgba(255,255,255,.12);
+    --heart:#ffc9d7;
+    --heart-glow:rgba(255,160,200,.8);
+    --star:#ffe6a8;
+    --star-glow:rgba(255,214,130,.85);
+    --flower:#ffd2e0;
+    --flower-glow:rgba(255,170,205,.8);
+    --bubble-bg:rgba(255,255,255,.92);
+    --bubble-ink:#24485a;
+    --shade-28:rgba(0,0,0,.28);
+    --veil-inner:rgba(20,46,62,.5);
+    --veil-outer:rgba(5,16,24,.9);
+    --ring-line:rgba(200,240,245,.5);
+    --ring-glow:rgba(180,235,240,.7);
+    --start-head:#f2fbfd;
+    --enter-line:rgba(200,240,245,.4);
+    --edge-shade-sm:rgba(6,22,32,.3);
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; height:100%; overflow-x:clip; }
+  body{
+    background:radial-gradient(1200px 820px at 50% -10%, var(--bg-1) 0%, var(--bg-2) 42%, var(--bg-3) 100%);
+    color:var(--ink);
+    font-family:var(--font-sans);
+    -webkit-font-smoothing:antialiased;
+    overflow:clip;
+  }
+  .stage{ min-height:100dvh; display:grid; place-items:center; padding:16px; }
+
+  .frame{
+    position:relative;
+    width:min(100%, 520px, calc((100dvh - 36px) * 2 / 3));
+    aspect-ratio:2 / 3;
+    border-radius:26px;
+    overflow:hidden;
+    background:var(--frame-bg);
+    box-shadow:0 30px 90px var(--shade-60), inset 0 0 0 1px var(--line);
+    touch-action:none;
+    cursor:crosshair;
+    user-select:none;
+    -webkit-user-select:none;
+  }
+  .base{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; -webkit-user-drag:none; user-select:none; pointer-events:none; }
+  .scene-video{ opacity:0; transition:opacity .3s ease; }
+  .scene-video.active{ opacity:1; }
+  .base.pulse{ animation:catPulse .6s cubic-bezier(.2,.8,.3,1); }
+  @keyframes catPulse{ 0%{transform:scale(1)} 38%{transform:scale(1.02)} 100%{transform:scale(1)} }
+
+  canvas{ position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; }
+
+  .glare{
+    position:absolute; inset:0; pointer-events:none; mix-blend-mode:screen;
+    background:linear-gradient(118deg, var(--glare-a) 0%, var(--clear) 30%, var(--clear) 66%, var(--glare-b) 100%);
+  }
+  .window-edge{
+    position:absolute; inset:0; pointer-events:none; border-radius:26px;
+    box-shadow:inset 0 0 70px var(--edge-shade), inset 0 0 0 1px var(--line-soft);
+  }
+
+  /* ---------- HUD ---------- */
+  .hud{
+    position:absolute; inset:0; z-index:10; pointer-events:none;
+    display:flex; flex-direction:column; justify-content:space-between;
+    padding:16px; transition:opacity .35s ease;
+  }
+  .hud.hidden{ opacity:0; }
+  .hud button,.hud input,.hud .pill{ pointer-events:auto; }
+  .top-row{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .title{
+    font-family:var(--font-serif);
+    font-size:15px; font-weight:600; line-height:1.2;
+    color:var(--ink); text-shadow:0 2px 10px var(--shade-70);
+  }
+  .title small{ display:block; font-family:inherit; font-size:11px; font-weight:400; color:var(--muted); margin-top:4px; }
+  .pill{
+    display:flex; align-items:center; gap:8px;
+    background:var(--glass); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+    border:1px solid var(--line-soft); border-radius:var(--radius-pill);
+    padding:7px 11px; font-size:11px; color:var(--muted);
+  }
+  .bar{ width:66px; height:4px; border-radius:99px; background:var(--track); overflow:hidden; }
+  .bar > i{ display:block; height:100%; width:100%; border-radius:inherit; background:linear-gradient(90deg,var(--bar-from),var(--bar-to)); transform:scaleX(0); transform-origin:left center; transition:transform .3s var(--ease-out); }
+  #progressText{ min-width:28px; text-align:right; font-variant-numeric:tabular-nums; }
+
+  .bottom-row{ display:flex; flex-direction:column; align-items:center; gap:10px; width:100%; }
+  .brush-line{
+    display:flex; align-items:center; gap:8px; min-height:38px; padding:6px 6px;
+    background:var(--glass); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+    border:1px solid var(--line); border-radius:var(--radius-pill);
+    pointer-events:auto;
+  }
+  .brush-line .ico{ font-size:15px; color:var(--accent); line-height:1; }
+  .brush-line input{ width:70px; accent-color:var(--accent); cursor:pointer; }
+  .brush-line #brushVal{ min-width:32px; text-align:right; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .btn-line{ display:flex; align-items:center; justify-content:center; gap:6px; flex-wrap:wrap; }
+  .btn{
+    pointer-events:auto; min-height:38px; padding:8px 5px;
+    border:1px solid var(--line); background:var(--glass);
+    backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+    color:var(--ink); border-radius:var(--radius-pill);
+    font-size:10px; letter-spacing:0; cursor:pointer;
+    transition:background var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out), border-color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out);
+    -webkit-tap-highlight-color:transparent;
+  }
+  .btn:hover{ background:var(--glass-strong); border-color:var(--line-strong); }
+  .btn:active{ transform:translateY(1px); }
+  .btn:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  /* 功能状态光晕：唯一的持续动效，提示「自动回雾」处于开启 */
+  .btn.on{
+    background:var(--on-bg); border-color:var(--on-line);
+    animation:btnGlow 3s ease-in-out infinite;
+  }
+  @keyframes btnGlow{
+    0%,100%{ box-shadow:0 0 0 0 var(--glow-0); }
+    50%{ box-shadow:0 0 14px 1px var(--glow-1); }
+  }
+  /* ---------- sound control: 左上角圆形按钮 + 弹出面板 ---------- */
+  .sound-control{ position:absolute; top:62px; left:16px; z-index:14; pointer-events:none; }
+  .sound-fab{
+    pointer-events:auto; width:27px; height:27px; padding:0; border-radius:50%;
+    border:1px solid var(--line-fab); background:var(--glass);
+    backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+    color:var(--ink); font-size:17px; line-height:1; cursor:pointer;
+    display:grid; place-items:center;
+    box-shadow:0 8px 26px var(--shade-32);
+    transition:background var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out);
+    -webkit-tap-highlight-color:transparent;
+  }
+  .sound-fab:hover{ background:var(--glass-strong); border-color:var(--line-strong); }
+  .sound-fab:active{ transform:translateY(1px); }
+  .sound-fab:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  .sound-fab.muted{ color:var(--danger); }
+  /* 展开状态用底色表达，无旋转、无脉冲 */
+  .sound-fab[aria-expanded="true"]{ background:var(--glass-strong); border-color:var(--line-open); }
+  .sound-panel{
+    position:absolute; top:calc(100% + 8px); left:0;
+    display:flex; flex-direction:column; align-items:center; gap:7px; padding:8px 7px;
+    background:var(--glass-strong); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+    border:1px solid var(--line-fab); border-radius:11px;
+    box-shadow:0 14px 34px var(--shade-42);
+    opacity:0; transform:translateY(-6px); transform-origin:top left;
+    pointer-events:none;
+    transition:opacity 145ms var(--ease-in), transform 145ms var(--ease-in);
+  }
+  .sound-panel.open{
+    opacity:1; transform:translateY(0); pointer-events:auto;
+    transition:opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
+  }
+  .sound-panel input{
+    -webkit-appearance:slider-vertical; appearance:slider-vertical;
+    writing-mode:vertical-lr; direction:rtl;
+    width:15px; height:78px; margin:0; accent-color:var(--accent); cursor:pointer;
+  }
+  .sound-panel .vol-toggle{ flex:0 0 auto; }
+  .vol-toggle{
+    pointer-events:auto; border:0; background:transparent; color:var(--ink);
+    font-size:12px; line-height:1; width:20px; height:20px; padding:0; cursor:pointer;
+    display:grid; place-items:center; border-radius:50%;
+    transition:background var(--dur-micro) var(--ease-out), color var(--dur-short) var(--ease-out);
+  }
+  .vol-toggle:hover{ background:var(--hover-veil); }
+  .vol-toggle:active{ transform:translateY(1px); }
+  .vol-toggle.muted{ color:var(--danger); text-decoration:line-through; }
+  .vol-toggle:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+
+  .restore{
+    position:absolute; right:14px; top:14px; z-index:15; min-height:44px;
+    opacity:0; pointer-events:none; transition:opacity .3s ease;
+  }
+  .restore.show{ opacity:1; pointer-events:auto; }
+
+  /* ---------- effects ---------- */
+  .hearts{ position:absolute; inset:0; z-index:12; pointer-events:none; }
+  .heart{
+    position:absolute; color:var(--heart); text-shadow:0 0 12px var(--heart-glow);
+    animation:floatUp var(--dur) ease-out forwards;
+  }
+  .stars{ position:absolute; inset:0; z-index:12; pointer-events:none; }
+  .star{
+    position:absolute; color:var(--star); filter:drop-shadow(0 0 8px var(--star-glow));
+    animation:starFly var(--dur) ease-out forwards;
+  }
+  .flowers{ position:absolute; inset:0; z-index:12; pointer-events:none; }
+  .flower{
+    position:absolute; color:var(--flower); filter:drop-shadow(0 0 8px var(--flower-glow));
+    animation:starFly var(--dur) ease-out forwards;
+  }
+  .snows{ position:absolute; inset:0; z-index:12; pointer-events:none; }
+  .snowflake{
+    position:absolute; color:var(--snow); line-height:1; filter:drop-shadow(0 0 8px var(--ring-glow));
+    animation:snowFall var(--dur) ease-out forwards;
+  }
+  @keyframes snowFall{
+    0%{ opacity:0; transform:translate(0,0) scale(.4) rotate(0deg); }
+    18%{ opacity:1; transform:translate(0,0) scale(1) rotate(30deg); }
+    100%{ opacity:0; transform:translate(var(--dx),var(--dy)) scale(.7) rotate(120deg); }
+  }
+  @keyframes starFly{
+    0%{ opacity:0; transform:translate(0,0) scale(.2) rotate(0deg); }
+    18%{ opacity:1; transform:translate(0,0) scale(1) rotate(40deg); }
+    100%{ opacity:0; transform:translate(var(--dx),-84px) scale(.65) rotate(130deg); }
+  }
+  @keyframes floatUp{
+    0%{ opacity:0; transform:translate(0,0) scale(.5); }
+    18%{ opacity:1; }
+    100%{ opacity:0; transform:translate(var(--dx),-96px) scale(1.15); }
+  }
+  .bubble{
+    position:absolute; z-index:13; transform:translate(-50%,-100%);
+    padding:7px 13px; border-radius:14px; white-space:nowrap;
+    background:var(--bubble-bg); color:var(--bubble-ink);
+    font-family:var(--font-serif); font-size:14px;
+    box-shadow:0 8px 24px var(--shade-28); pointer-events:none;
+  }
+  /* 无脚本时可见；脚本环境下由 .show 动画驱动 */
+  .js .bubble{ opacity:0; }
+  .bubble.show{ animation:bubblePop 1.5s ease-out forwards; }
+  @keyframes bubblePop{
+    0%{ opacity:0; transform:translate(-50%,-88%) scale(.8); }
+    14%{ opacity:1; transform:translate(-50%,-100%) scale(1); }
+    72%{ opacity:1; }
+    100%{ opacity:0; transform:translate(-50%,-138%) scale(1); }
+  }
+
+  /* ---------- start overlay ---------- */
+  .start-preview{
+    position:absolute; inset:0; background-size:cover; background-position:center;
+    opacity:.16; filter:blur(2px); pointer-events:none;
+  }
+  .theme-switch{
+    position:relative; display:flex; padding:3px; gap:0;
+    border:1px solid var(--enter-line); border-radius:var(--radius-pill);
+    background:var(--glass-strong); pointer-events:auto; z-index:2;
+  }
+  .theme-thumb{
+    position:absolute; top:3px; bottom:3px; left:3px; width:calc((100% - 6px)/4);
+    border-radius:var(--radius-pill); background:var(--scene-btn-on);
+    box-shadow:0 0 14px var(--ring-glow);
+    transition:transform var(--dur-short) var(--ease-out);
+  }
+  .theme-switch[data-theme="1"] .theme-thumb{ transform:translateX(100%); }
+  .theme-switch[data-theme="2"] .theme-thumb{ transform:translateX(200%); }
+  .theme-switch[data-theme="3"] .theme-thumb{ transform:translateX(300%); }
+  .theme-btn{
+    position:relative; z-index:1; min-width:52px; padding:7px 8px;
+    border:0; background:transparent; color:var(--muted);
+    font-family:var(--font-sans); font-size:12px; letter-spacing:0; white-space:nowrap;
+    cursor:pointer; transition:color var(--dur-short) var(--ease-out);
+  }
+  .theme-btn.on{ color:var(--ink); }
+  .theme-btn:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  .start.winter .ring::after{ content:"❄\FE0E"; }
+  .start.dream .ring::after{ content:"✧"; }
+  .start.garden .ring::after{ content:"✿"; }
+  .start{
+    position:absolute; inset:0; z-index:20; display:grid; place-content:center;
+    justify-items:center; gap:14px; text-align:center; cursor:pointer;
+    background:radial-gradient(circle at 50% 42%, var(--veil-inner), var(--veil-outer));
+    transition:opacity .6s ease;
+  }
+  .start.hide{ opacity:0; pointer-events:none; }
+  .ring{
+    width:76px; height:76px; margin-bottom:4px; border-radius:50%;
+    border:1px solid var(--ring-line); display:grid; place-items:center;
+    animation:breathe 4s ease-in-out infinite;
+  }
+  .ring-mark{
+    display:grid; place-items:center; width:36px; height:36px;
+    color:var(--frost); filter:drop-shadow(0 0 14px var(--ring-glow));
+  }
+  .start.winter .ring-mark,
+  .start.dream .ring-mark,
+  .start.garden .ring-mark{ display:none; }
+  .ring::after{
+    content:none; font-family:var(--font-serif);
+    font-size:26px; color:var(--frost); text-shadow:0 0 18px var(--ring-glow);
+  }
+  @keyframes breathe{ 0%,100%{ transform:scale(1); opacity:.75 } 50%{ transform:scale(1.13); opacity:1 } }
+  .start h1{
+    margin:0; font-family:var(--font-serif);
+    font-size:25px; font-weight:600; letter-spacing:.34em; color:var(--start-head);
+    text-shadow:0 2px 18px var(--shade-60); text-wrap:balance;
+  }
+  .start p{ margin:0; font-size:12px; color:var(--muted); line-height:1.9; }
+  .start .enter{
+    margin-top:10px; padding:8px 11px; border:1px solid var(--enter-line);
+    border-radius:var(--radius-pill); font-size:11px; color:var(--frost);
+  }
+
+
+  .scene-line{ display:flex; flex-direction:column; align-items:center; gap:4px; width:100%; }
+  .scene-switch{ display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:5px; width:min(100%, 316px); }
+  .scene-btn{
+    display:inline-flex; align-items:center; justify-content:center; gap:4px; padding:6px 8px;
+    border:1px solid var(--enter-line); border-radius:var(--radius-pill);
+    background:var(--scene-btn); color:var(--frost); font-size:11px; white-space:nowrap;
+    cursor:pointer; transition:background .2s ease,color .2s ease,border-color .2s ease,transform .2s ease;
+  }
+  .scene-btn:hover{ background:var(--scene-btn-hover); }
+  .scene-btn:active{ transform:scale(.96); }
+  .scene-btn.on{ background:var(--scene-btn-on); border-color:var(--accent); color:var(--ink); box-shadow:0 0 14px var(--ring-glow); }
+  .scene-btn svg{ flex:none; }
+  .theme-next{
+    width:min(100%, 316px); margin-top:2px; padding:6px 12px;
+    border:1px solid var(--enter-line); border-radius:var(--radius-pill);
+    background:var(--glass-strong); color:var(--frost);
+    font-family:var(--font-sans); font-size:11px; letter-spacing:0; white-space:nowrap;
+    cursor:pointer; transition:background .2s ease,transform .2s ease;
+  }
+  .theme-next:hover{ background:var(--scene-btn-hover); }
+  .theme-next:active{ transform:scale(.98); }
+  .theme-next:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+
+  /* 窄屏：三列网格保持两行，按钮再压一档 */
+  @media (max-width: 360px){
+    .scene-switch{ gap:4px; }
+    .scene-btn{ gap:3px; padding:5px 6px; font-size:10.5px; }
+    .scene-btn svg{ width:12px; height:12px; }
+  }
+
+  /* 手机：画面铺满屏幕，去掉留白与圆角 */
+  @media (max-width: 700px){
+    html,body{ height:100%; }
+    .stage{ padding:0; min-height:100dvh; display:block; }
+    .frame{
+      width:100%;
+      height:100vh;
+      height:100dvh;
+      aspect-ratio:auto;
+      border-radius:0;
+      box-shadow:none;
+    }
+    .window-edge{ border-radius:0; box-shadow:inset 0 0 50px var(--edge-shade-sm); }
+    .hud{ padding:calc(14px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom)); }
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{ animation-duration:.01ms !important; transition-duration:.01ms !important; }
+  }
+</style>
+</head>
+<body>
+<main class="stage">
+  <div class="frame" id="frame">
+    <audio id="unlockAudioEl" loop playsinline preload="auto" src="data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"></audio>
+    <video class="base scene-video active" id="videoRagdoll" src="assets/ragdoll-after.mp4" poster="assets/ragdoll-fog.png" loop playsinline preload="auto" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoOrange" src="assets/orange-after.mp4" poster="assets/orange-fog.png" loop playsinline preload="auto" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoGolden" src="assets/golden-after.mp4" poster="assets/golden-fog.png" loop playsinline preload="auto" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoWhite" src="assets/white-after.mp4" poster="assets/white-fog.png" loop playsinline preload="auto" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoBlack" src="assets/black-after.mp4" poster="assets/black-fog.png" loop playsinline preload="auto" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoSiamese" src="assets/siamese-after.mp4" poster="assets/siamese-fog.png" loop playsinline preload="auto" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoFountain" data-src="assets/fountain-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoPoppy" data-src="assets/poppy-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoDuck" data-src="assets/duck-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoButterfly" data-src="assets/butterfly-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoWhiteflower" data-src="assets/whiteflower-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoCloud" data-src="assets/cloud-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoPuppy" data-src="assets/puppy-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoChristmas" data-src="assets/christmas-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoCampfire" data-src="assets/campfire-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoSnowman" data-src="assets/snowman-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoHotspring" data-src="assets/hotspring-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoBread" data-src="assets/bread-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoPool" data-src="assets/pool-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoJellyfish" data-src="assets/jellyfish-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoGoldfish" data-src="assets/goldfish-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoPudding" data-src="assets/pudding-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoCandy" data-src="assets/candy-after.mp4" loop playsinline preload="none" aria-hidden="true"></video>
+    <video class="base scene-video" id="videoRecord" data-src="assets/record-after.mp4?v=2" loop playsinline preload="none" aria-hidden="true"></video>
+    <audio id="rainAudio" loop preload="auto" src="assets/rain.mp3"></audio>
+    <audio id="candleAudio" loop preload="none" src="assets/candle.mp3"></audio>
+    <audio id="dropAudio0" preload="auto" src="assets/water-drop.wav?v=2"></audio>
+    <audio id="dropAudio1" preload="auto" src="assets/water-drop.wav?v=2"></audio>
+    <canvas id="fogCanvas" aria-hidden="true"></canvas>
+    <canvas id="fxCanvas" aria-hidden="true"></canvas>
+    <div class="glare"></div>
+    <div class="window-edge"></div>
+    <div class="hearts" id="heartsLayer"></div>
+    <div class="stars" id="starsLayer"></div>
+    <div class="flowers" id="flowersLayer"></div>
+    <div class="snows" id="snowLayer"></div>
+    <div class="bubble" id="bubble"></div>
+
+    <div class="hud hidden" id="hud">
+      <div class="top-row">
+        <div class="title" id="themeTitle">雾窗小猫<small>Foggy window · cat</small></div>
+        <div class="pill">
+          <span>清晰度</span>
+          <span class="bar"><i id="progressFill"></i></span>
+          <span id="progressText">0%</span>
+        </div>
+      </div>
+      <div class="sound-control" id="soundControl">
+        <button class="sound-fab" id="soundFab" aria-label="声音设置" aria-expanded="false" title="声音">♪</button>
+        <div class="sound-panel" id="soundPanel">
+          <button class="vol-toggle" id="muteBtn" aria-label="静音" title="静音 / 取消静音">♪</button>
+          <input id="volumeSlider" type="range" min="0" max="100" value="70" aria-label="音量">
+        </div>
+      </div>
+      <div class="bottom-row">
+        <div class="scene-line">
+          <div class="scene-switch" id="sceneSwitch" role="group" aria-label="选择画面"></div>
+          <button class="theme-next" id="themeNextBtn" type="button" aria-label="前往冬日主题">前往冬日</button>
+        </div>
+        <div class="brush-line" title="画笔大小">
+          <span class="ico" aria-hidden="true">✎</span>
+          <input id="brushSlider" type="range" min="20" max="220" value="100" aria-label="画笔大小">
+          <span id="brushVal">100%</span>
+        </div>
+        <div class="btn-line">
+          <button class="btn" id="refogBtn">哈气起雾</button>
+          <button class="btn" id="hideBtn">沉浸式</button>
+          <button class="btn" id="breathBtn" aria-pressed="false">自动回雾：关</button>
+        </div>
+      </div>
+    </div>
+    <button class="btn restore" id="restoreBtn">显示界面</button>
+
+    <div class="start" id="startOverlay" role="button" tabindex="0" aria-label="开始游戏">
+      <div class="start-preview" id="startPreview"></div>
+      <div class="ring"><span class="ring-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="36" height="36" focusable="false"><path d="M4 9 5 3l4 3h6l4-3 1 6v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="currentColor"/><circle cx="9" cy="13.2" r="1.25" fill="var(--veil-outer)"/><circle cx="15" cy="13.2" r="1.25" fill="var(--veil-outer)"/></svg></span></div>
+      <h1 id="startTitle">雾窗小猫</h1>
+      <div class="theme-switch" id="themeSwitch" data-theme="0" role="group" aria-label="选择主题">
+        <i class="theme-thumb" aria-hidden="true"></i>
+        <button class="theme-btn on" type="button" data-theme="0">猫猫</button>
+        <button class="theme-btn" type="button" data-theme="1">冬日</button>
+        <button class="theme-btn" type="button" data-theme="2">梦核</button>
+        <button class="theme-btn" type="button" data-theme="3">花园</button>
+      </div>
+      <p id="startDesc">隔着一层水雾与露珠，朦胧里藏着一只温暖的小猫。<br>用指尖轻轻擦拭玻璃，让画面与声音慢慢清晰。<br>建议戴上耳机，听一会儿雨与呼噜。</p>
+      <div class="enter">轻触开启</div>
+    </div>
+  </div>
+</main>
+
+<script>
+(function(){
+  'use strict';
+  document.documentElement.classList.add('js');
+
+  const $ = id => document.getElementById(id);
+  const frame = $('frame');
+  const allVideos = [$('videoRagdoll'), $('videoOrange'), $('videoGolden'), $('videoWhite'), $('videoBlack'), $('videoSiamese'),
+    $('videoFountain'), $('videoPoppy'), $('videoDuck'), $('videoButterfly'), $('videoWhiteflower'), $('videoCloud'),
+    $('videoPuppy'), $('videoChristmas'), $('videoCampfire'), $('videoSnowman'), $('videoHotspring'), $('videoBread'),
+    $('videoPool'), $('videoJellyfish'), $('videoGoldfish'), $('videoPudding'), $('videoCandy'), $('videoRecord')];
+  const rainAudio = $('rainAudio');
+  const candleAudio = $('candleAudio');
+  const dropAudios = [$('dropAudio0'), $('dropAudio1')];
+  const fogCanvas = $('fogCanvas');
+  const fxCanvas = $('fxCanvas');
+  const fogCtx = fogCanvas.getContext('2d');
+  const fxCtx = fxCanvas.getContext('2d');
+  const progressFill = $('progressFill');
+  const progressText = $('progressText');
+  const startOverlay = $('startOverlay');
+  const heartsLayer = $('heartsLayer');
+  const starsLayer = $('starsLayer');
+  const flowersLayer = $('flowersLayer');
+  const snowLayer = $('snowLayer');
+  const sceneSwitch = $('sceneSwitch');
+  const themeNextBtn = $('themeNextBtn');
+  const themeSwitch = $('themeSwitch');
+  const startTitle = $('startTitle');
+  const startDesc = $('startDesc');
+  const startPreview = $('startPreview');
+  const themeTitle = $('themeTitle');
+  const bubble = $('bubble');
+  const hud = $('hud');
+  const restoreBtn = $('restoreBtn');
+  const breathBtn = $('breathBtn');
+  const refogBtn = $('refogBtn');
+  const hideBtn = $('hideBtn');
+  const brushSlider = $('brushSlider');
+  const brushVal = $('brushVal');
+  const volumeSlider = $('volumeSlider');
+  const muteBtn = $('muteBtn');
+  const soundFab = $('soundFab');
+  const soundPanel = $('soundPanel');
+
+  const CAT_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 9 5 3l4 3h6l4-3 1 6v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="currentColor"/><circle cx="9" cy="13" r="1.1" fill="var(--glass-strong)" opacity=".8"/><circle cx="15" cy="13" r="1.1" fill="var(--glass-strong)" opacity=".8"/></svg>';
+  const svg = body => '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">' + body + '</svg>';
+  const G_ICON = {
+    fountain: svg('<path d="M12 3c3.6 4.6 5.6 7.3 5.6 9.7a5.6 5.6 0 0 1-11.2 0C6.4 10.3 8.4 7.6 12 3z" fill="currentColor"/><path d="M5 21h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'),
+    poppy: svg('<g fill="currentColor"><ellipse cx="12" cy="7" rx="3" ry="4"/><ellipse cx="12" cy="17" rx="3" ry="4"/><ellipse cx="7" cy="12" rx="4" ry="3"/><ellipse cx="17" cy="12" rx="4" ry="3"/></g><circle cx="12" cy="12" r="2.2" fill="var(--glass-strong)"/>'),
+    duck: svg('<path d="M4 17c0-3.4 2.6-6 6-6h2.5l2-4 2.2 1.2-1.4 3.6c2 .8 3.2 2.6 3.2 5.2z" fill="currentColor"/><circle cx="17.5" cy="12.4" r=".9" fill="var(--glass-strong)"/>'),
+    butterfly: svg('<path d="M12 12C8.6 6.4 3.6 6.2 3.6 10.3c0 3.1 3.7 4.3 8.4 2.9M12 12c3.4-5.6 8.4-5.8 8.4-1.7 0 3.1-3.7 4.3-8.4 2.9" fill="currentColor"/><path d="M12 10v8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'),
+    whiteflower: svg('<path d="M12 21V7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><g fill="currentColor"><circle cx="9" cy="7" r="3"/><circle cx="15" cy="10" r="3"/><circle cx="9" cy="13" r="3"/></g>'),
+    cloud: svg('<path d="M6.5 18h11a3.5 3.5 0 0 0 .2-7 5.2 5.2 0 0 0-9.8-1.2A4.2 4.2 0 0 0 6.5 18z" fill="currentColor"/>')
+  };
+  // 冬日主题图标：仍是「图标 + 名称」，不带数字
+  const W_ICON = {
+    puppy: svg('<path d="M6 10 7 4l4 3h2l4-3 1 6v5a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z" fill="currentColor"/><circle cx="9.5" cy="14" r="1" fill="var(--glass-strong)"/><circle cx="14.5" cy="14" r="1" fill="var(--glass-strong)"/>'),
+    christmas: svg('<path d="M12 3 6 11h2l-3 4h14l-3-4h2z" fill="currentColor"/><path d="M12 15v5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'),
+    campfire: svg('<path d="M12 2c3 4 1.2 5.6 3 8 1.3 1.7 1 3.4-.5 4.5.2-2.5-1.2-3.6-2.2-4.6.2 3-3 3.5-3 6.1A4.7 4.7 0 0 0 14.3 21c2.6 0 4.7-2.2 4.7-5 0-4-4-6.5-7-14z" fill="currentColor"/><path d="M5 21h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'),
+    snowman: svg('<g fill="currentColor"><circle cx="12" cy="14" r="5"/><circle cx="12" cy="7" r="3.2"/></g><path d="M11 14h2" stroke="var(--glass-strong)" stroke-width="1.2"/>'),
+    hotspring: svg('<path d="M4 16h16M6 19h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M9 13c-2-2 2-3 0-5M14 13c-2-2 2-3 0-5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/>'),
+    bread: svg('<path d="M4 15c0-4 3.6-7 8-7s8 3 8 7v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" fill="currentColor"/><path d="M8 12l2 2M12 10l2 3M16 12l1 2" stroke="var(--glass-strong)" stroke-width="1.2" stroke-linecap="round"/>')
+  };
+  // 梦核主题图标
+  const D_ICON = {
+    pool: svg('<path d="M3 16c1.6 0 1.6 1.5 3.2 1.5s1.6-1.5 3.2-1.5 1.6 1.5 3.2 1.5 1.6-1.5 3.2-1.5 1.6 1.5 3.2 1.5 1.6-1.5 3.2-1.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M6 13a5 5 0 0 1 10 0z" fill="currentColor" opacity=".55"/>'),
+    jellyfish: svg('<path d="M6 13a6 6 0 0 1 12 0c0 2-1 2-1 3s1 1 1 2c0 1-1.2 1-2 0-.6-.8-1.4-.8-2 0-.8 1-2 1-2 0-.6-.8-1.4-.8-2 0-.8 1-2 1-2 0s1-1 1-2-1-1-1-3z" fill="currentColor"/><path d="M9 16v4M12 16v5M15 16v4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity=".6"/>'),
+    goldfish: svg('<path d="M14 12c-3-4-8-4-10 0 2 4 7 4 10 0z" fill="currentColor"/><path d="M14 12l4-4v8z" fill="currentColor"/><circle cx="7.5" cy="11.5" r=".9" fill="var(--glass-strong)"/>'),
+    pudding: svg('<path d="M6 19c0-2 1.5-2 1.5-4S7 9 12 9s4.5 4 4.5 6-1.5 2-1.5 4z" fill="currentColor"/><path d="M8 19h8" stroke="var(--glass-strong)" stroke-width="1.2" stroke-linecap="round"/><circle cx="10" cy="13" r=".8" fill="var(--glass-strong)"/><circle cx="14" cy="13" r=".8" fill="var(--glass-strong)"/>'),
+    candy: svg('<path d="M9 7h6l3 5-3 5H9l-3-5z" fill="currentColor"/><path d="M6 12 3 9v6zM18 12l3-3v6z" fill="currentColor" opacity=".7"/><path d="M10 10l4 4M14 10l-4 4" stroke="var(--glass-strong)" stroke-width="1.1" stroke-linecap="round"/>'),
+    record: svg('<circle cx="12" cy="12" r="8" fill="currentColor"/><circle cx="12" cy="12" r="4.2" fill="var(--glass-strong)" opacity=".5"/><circle cx="12" cy="12" r="1" fill="var(--glass-strong)"/><path d="M18 5l2 12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>')
+  };
+  const ALL_ICONS = Object.assign({cat:CAT_ICON}, G_ICON, W_ICON, D_ICON);
+  // 三套主题：素材与偏移独立，切换主题只加载当前主题的资源，避免手机首屏一次下载 18 段视频
+  const THEMES = [
+    {
+      name:'猫猫', title:'雾窗小猫', subtitle:'Foggy window · cat', glyph:'喵',
+      desc:'隔着一层水雾与露珠，朦胧里藏着一只温暖的小猫。<br>用指尖轻轻擦拭玻璃，让画面与声音慢慢清晰。<br>建议戴上耳机，听一会儿雨与呼噜。',
+      scenes:[
+        { name:'布偶', fog:'assets/ragdoll-fog.png', video:'assets/ragdoll-after.mp4', dx:0.025, dy:0, icon:'cat' },
+        { name:'橘白', fog:'assets/orange-fog.png', video:'assets/orange-after.mp4', dx:0.017, dy:-0.014, icon:'cat' },
+        { name:'金渐层', fog:'assets/golden-fog.png', video:'assets/golden-after.mp4', dx:0, dy:0, icon:'cat' },
+        { name:'白猫', fog:'assets/white-fog.png', video:'assets/white-after.mp4', dx:0, dy:0, icon:'cat' },
+        { name:'黑猫', fog:'assets/black-fog.png', video:'assets/black-after.mp4', dx:0, dy:0, icon:'cat' },
+        { name:'暹罗', fog:'assets/siamese-fog.png', video:'assets/siamese-after.mp4', dx:-0.023, dy:0.014, icon:'cat' }
+      ]
+    },
+    {
+      name:'冬日', title:'雾窗冬日', subtitle:'Foggy window · winter', glyph:'❄',
+      desc:'隔着一层白雾与冰花，朦胧里藏着一个安静的冬天。<br>用指尖轻轻擦拭玻璃，让小狗、雪人与光慢慢清晰。<br>建议戴上耳机，听一会儿画面里的声音。',
+      scenes:[
+        { name:'小狗', fog:'assets/puppy-fog.png', video:'assets/puppy-after.mp4', dx:0, dy:0, icon:'puppy' },
+        { name:'圣诞', fog:'assets/christmas-fog.png', video:'assets/christmas-after.mp4', dx:0, dy:0, icon:'christmas' },
+        { name:'篝火', fog:'assets/campfire-fog.png', video:'assets/campfire-after.mp4', dx:0, dy:0, icon:'campfire' },
+        { name:'雪人', fog:'assets/snowman-fog.png', video:'assets/snowman-after.mp4', dx:0, dy:0, icon:'snowman' },
+        { name:'温泉', fog:'assets/hotspring-fog.png', video:'assets/hotspring-after.mp4', dx:0, dy:0, icon:'hotspring' },
+        { name:'面包', fog:'assets/bread-fog.png', video:'assets/bread-after.mp4', dx:0, dy:0, icon:'bread' }
+      ]
+    },
+    {
+      name:'梦核', title:'雾窗梦核', subtitle:'Foggy window · dreamcore', glyph:'✧',
+      desc:'像一场不肯醒来的午后，熟悉却说不清在哪里。<br>用指尖轻轻擦拭玻璃，让泳池、水母与光慢慢清晰。<br>建议戴上耳机，听一会儿画面里的声音。',
+      scenes:[
+        { name:'泳池', fog:'assets/pool-fog.png', video:'assets/pool-after.mp4', dx:0, dy:0, icon:'pool' },
+        { name:'水母', fog:'assets/jellyfish-fog.png', video:'assets/jellyfish-after.mp4', dx:0, dy:0, icon:'jellyfish' },
+        { name:'金鱼', fog:'assets/goldfish-fog.png', video:'assets/goldfish-after.mp4', dx:0, dy:0, icon:'goldfish' },
+        { name:'布丁', fog:'assets/pudding-fog.png', video:'assets/pudding-after.mp4', dx:0, dy:0, icon:'pudding' },
+        { name:'软糖', fog:'assets/candy-fog.png', video:'assets/candy-after.mp4', dx:0, dy:0, icon:'candy' },
+        { name:'唱片', fog:'assets/record-fog.png', video:'assets/record-after.mp4?v=2', dx:0, dy:0, icon:'record' }
+      ]
+    },
+    {
+      name:'花园', title:'雾窗花园', subtitle:'Foggy window · garden', glyph:'✿',
+      desc:'隔着一层水雾与露珠，朦胧里藏着一座安静的花园。<br>用指尖轻轻擦拭玻璃，让喷泉、花与光慢慢清晰。<br>建议戴上耳机，听一会儿花园里的风与鸟鸣。',
+      scenes:[
+        { name:'喷泉', fog:'assets/fountain-fog.png?v=2', video:'assets/fountain-after.mp4', dx:0, dy:0, icon:'fountain' },
+        { name:'虞美人', fog:'assets/poppy-fog.png', video:'assets/poppy-after.mp4', dx:0.0208, dy:0.0105, icon:'poppy' },
+        { name:'鸭子', fog:'assets/duck-fog.png', video:'assets/duck-after.mp4', dx:0, dy:0, icon:'duck' },
+        { name:'蝴蝶', fog:'assets/butterfly-fog.png', video:'assets/butterfly-after.mp4', dx:-0.0167, dy:0, icon:'butterfly' },
+        { name:'白花', fog:'assets/whiteflower-fog.png', video:'assets/whiteflower-after.mp4', dx:0.0187, dy:0.0129, icon:'whiteflower' },
+        { name:'彩云', fog:'assets/cloud-fog.png', video:'assets/cloud-after.mp4', dx:0, dy:0, icon:'cloud' }
+      ]
+    }
+  ];
+  let themeIndex = 0, sceneIndex = 0;
+  let scenes = THEMES[0].scenes;
+  // 图片按需创建、视频复用页面里的 24 个元素（DOM 顺序：猫猫、花园、冬日、梦核）
+  const beforeImgsByTheme = THEMES.map(t => t.scenes.map(() => new Image()));
+  // THEMES 顺序：猫猫(0) 冬日(1) 梦核(2) 花园(3)
+  const videosByTheme = [allVideos.slice(0,6), allVideos.slice(12,18), allVideos.slice(18,24), allVideos.slice(6,12)];
+  const themeLoaded = [0,0,0,0];
+  let beforeImgs = beforeImgsByTheme[0];
+  let baseVideos = videosByTheme[0];
+  let beforeImg = beforeImgs[0];
+  let baseVideo = baseVideos[0];
+  const rainOn = () => themeIndex === 0;
+  const candleOn = () => themeIndex === 0 && sceneIndex === 2;
+  const fogSource = document.createElement('canvas');
+  const fogSourceCtx = fogSource.getContext('2d');
+
+  let W = 0, H = 0, DPR = 1, imagesReady = false;
+  let started = false;
+
+  const GRID_W = 48, GRID_H = 72;
+  const grid = new Uint8Array(GRID_W * GRID_H);
+  let clearedCount = 0;
+  // 画笔大小：滑杆 30–220，连续可调
+  let brushScale = 1;
+  const BRUSH = () => Math.max(6, W * 0.095 * brushScale);
+
+  let pointerDown = false, lastX = 0, lastY = 0, downX = 0, downY = 0;
+  let lastMoveTime = 0, lastWipeSound = 0, movedDist = 0;
+  let lastInteraction = performance.now();
+  let strokePoints = [], lastStrokeX = 0, lastStrokeY = 0;
+  let progressDirty = false, lastPct = -1;
+
+  let brushCanvas = null, brushR = 0;
+  let runners = [], sparkles = [], ripples = [];
+  let refogging = false, refogT = 0, refogDur = 900, refogPrev = 0, refogPct = 0;
+  let breathEnabled = false, idleRefogging = false;
+
+  // ---------- audio ----------
+  let audioCtx = null, masterGain = null, ambientFilter = null, purrMaster = null, levelAnalyser = null;
+  let noiseWhite = null, noiseBrown = null, noisePink = null, audioReady = false;
+  let volume = 0.7, muted = false;
+  // 雨声/水滴通过 Web Audio 统一混音，避免移动端 HTML5 媒体抢占
+  let rainGainNode = null, candleGainNode = null, dropBus = null, videoGainNodes = [];
+  let mediaThroughWebAudio = false, videoThroughWebAudio = false, candleThroughWebAudio = false;
+  // 雨声/水滴优先解码成 AudioBuffer 播放：移动端 createMediaElementSource 接 <audio> 常完全无声
+  let rainBuffer = null, dropBuffers = [], rainSrc = null, rainViaBuffer = false;
+  let candleBuffer = null, candleSrc = null, candleViaBuffer = false;
+  // 烛火素材本身电平很低，需要放大才能在雨声之上听见
+  const CANDLE_LEVEL = 2.2;
+  window.__audioState = () => ({mwa:mediaThroughWebAudio, vwa:videoThroughWebAudio, cwa:candleThroughWebAudio, viaBuf:rainViaBuffer, rainBuf:!!rainBuffer, candleBuf:!!candleBuffer, candleViaBuf:candleViaBuffer, dropBufs:dropBuffers.length, ctx:audioCtx && audioCtx.state, master:masterGain && masterGain.gain.value, rainGain:rainGainNode && rainGainNode.gain.value, candleGain:candleGainNode && candleGainNode.gain.value, videoGains:videoGainNodes.map(g=>g.gain.value)});
+  // 调试用：读主输出电平，确认真的在出声（0 表示静音）
+  window.__audioLevel = () => {
+    if(!audioCtx || !levelAnalyser) return -1;
+    try{
+      const buf = new Float32Array(levelAnalyser.fftSize);
+      levelAnalyser.getFloatTimeDomainData(buf);
+      let s = 0;
+      for(let i=0;i<buf.length;i++) s += buf[i]*buf[i];
+      return Math.sqrt(s / buf.length);
+    }catch(err){ return -2; }
+  };
+
+  function makeNoiseBuffer(ctx, seconds, type){
+    const len = Math.floor(ctx.sampleRate * seconds);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let last = 0;
+    for(let i=0;i<len;i++){
+      const w = Math.random()*2-1;
+      if(type === 'brown'){ last = (last + 0.02*w)/1.02; d[i] = last*3.5; }
+      else if(type === 'pink'){ last = 0.97*last + 0.03*w; d[i] = last*3.2; }
+      else { d[i] = w; }
+    }
+    return buf;
+  }
+
+  // ---------- 音频素材解码（移动端可靠播放的关键） ----------
+  function fetchAsArrayBuffer(url){
+    if(window.fetch && location.protocol !== 'file:'){
+      return fetch(url, {cache:'force-cache'}).then(r => {
+        if(!r.ok) throw new Error('HTTP ' + r.status);
+        return r.arrayBuffer();
+      });
+    }
+    return new Promise((res, rej) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', url, true);
+      xhr.responseType = 'arraybuffer';
+      xhr.onload = () => {
+        if(xhr.status === 200 || xhr.status === 0){ res(xhr.response); }
+        else { rej(new Error('HTTP ' + xhr.status)); }
+      };
+      xhr.onerror = () => rej(new Error('xhr error'));
+      xhr.send();
+    });
+  }
+
+  function decodeAudioFile(url){
+    return fetchAsArrayBuffer(url).then(buf => new Promise((res, rej) => {
+      if(!audioCtx){ rej(new Error('no ctx')); return; }
+      let settled = false;
+      const ok = b => { if(!settled){ settled = true; res(b); } };
+      const bad = e => { if(!settled){ settled = true; rej(e); } };
+      try{
+        // 老版 Safari 只支持回调式 decodeAudioData，两种都接
+        const p = audioCtx.decodeAudioData(buf, ok, bad);
+        if(p && typeof p.then === 'function') p.then(ok, bad);
+      }catch(err){ bad(err); }
+    }));
+  }
+
+  function loadAudioAssets(){
+    decodeAudioFile('assets/rain.mp3').then(buf => {
+      rainBuffer = buf;
+      startRainBuffer();
+    }).catch(() => { /* 解码失败时继续用 <audio> 元素兜底 */ });
+
+    decodeAudioFile('assets/candle.mp3').then(buf => {
+      candleBuffer = buf;
+      startCandleBuffer();
+    }).catch(() => {});
+
+    // 两个水滴元素指向同一个文件，按 URL 去重只解码一次；
+    // 每次播放都新建 BufferSource，所以一个 buffer 就够叠加多次
+    const urls = [];
+    dropAudios.forEach(a => {
+      const url = a.getAttribute('src');
+      if(url && urls.indexOf(url) < 0) urls.push(url);
+    });
+    urls.forEach(url => {
+      decodeAudioFile(url).then(buf => { dropBuffers.push(buf); }).catch(() => {});
+    });
+  }
+
+  // 雨声用单个循环 BufferSource，接在 rainGainNode 上，天然不会被其它声音打断
+  function startRainBuffer(){
+    if(!audioCtx || !rainBuffer || rainSrc) return;
+    if(audioCtx.state === 'suspended'){
+      try{ const p = audioCtx.resume(); if(p && p.catch) p.catch(()=>{}); }catch(err){}
+    }
+    try{
+      rainSrc = audioCtx.createBufferSource();
+      rainSrc.buffer = rainBuffer;
+      rainSrc.loop = true;
+      rainSrc.connect(rainGainNode);
+      rainSrc.start(0);
+      rainViaBuffer = true;
+      mediaThroughWebAudio = true;
+      // 缓冲区已经在放，停掉媒体元素避免双份
+      try{ rainAudio.pause(); }catch(err){}
+      try{ rainAudio.muted = true; }catch(err){}
+    }catch(err){ rainSrc = null; }
+  }
+
+  // 烛火同样是循环 BufferSource，常驻播放，只靠 GainNode 决定听得见与否
+  function startCandleBuffer(){
+    if(!audioCtx || !candleBuffer || candleSrc) return;
+    if(audioCtx.state === 'suspended'){
+      try{ const p = audioCtx.resume(); if(p && p.catch) p.catch(()=>{}); }catch(err){}
+    }
+    try{
+      candleSrc = audioCtx.createBufferSource();
+      candleSrc.buffer = candleBuffer;
+      candleSrc.loop = true;
+      candleSrc.connect(candleGainNode);
+      candleSrc.start(0);
+      candleViaBuffer = true;
+      try{ candleAudio.pause(); }catch(err){}
+      try{ candleAudio.muted = true; }catch(err){}
+      applyVolume();
+    }catch(err){ candleSrc = null; }
+  }
+
+  function initAudio(){
+    if(audioCtx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return;
+    audioCtx = new AC();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = volume;
+    masterGain.connect(audioCtx.destination);
+    levelAnalyser = audioCtx.createAnalyser();
+    levelAnalyser.fftSize = 2048;
+    masterGain.connect(levelAnalyser);
+
+    // 雨声与水滴：先把 mp3/wav 解码成 AudioBuffer，再用 BufferSource 播放。
+    // 移动端（iOS Safari / 微信 WKWebView / 部分安卓浏览器）把 <audio> 接入
+    // createMediaElementSource 后经常完全没声音，解码播放是唯一稳定的路子；
+    // 而且雨声只挂一个 loop 源，永远不会被猫叫、擦除声、水滴声抢占。
+    rainGainNode = audioCtx.createGain();
+    rainGainNode.gain.value = rainOn() && !muted ? 0.45 : 0;
+    rainGainNode.connect(masterGain);
+    dropBus = audioCtx.createGain();
+    dropBus.gain.value = muted ? 0 : 0.9;
+    dropBus.connect(masterGain);
+    // 烛火总线：解码后走 GainNode，元素只做兜底（见 applyVolume）
+    candleGainNode = audioCtx.createGain();
+    candleGainNode.gain.value = 0;
+    candleGainNode.connect(masterGain);
+    candleThroughWebAudio = true;
+    loadAudioAssets();
+    // 视频音轨（小猫叫声）保持原生播放：雨声、水滴、烛火都已经在 Web Audio 里，
+    // 不会和 <video> 抢音频会话；再套一层 createMediaElementSource 反而在手机上容易无声。
+    videoThroughWebAudio = false;
+
+    noiseWhite = makeNoiseBuffer(audioCtx, 2, 'white');
+    noiseBrown = makeNoiseBuffer(audioCtx, 4, 'brown');
+    noisePink = makeNoiseBuffer(audioCtx, 2, 'pink');
+    const now = audioCtx.currentTime;
+
+    // 温柔的环境底噪：低通棕噪声（雨夜 / 微风）
+    const src1 = audioCtx.createBufferSource();
+    src1.buffer = noiseBrown; src1.loop = true;
+    ambientFilter = audioCtx.createBiquadFilter();
+    ambientFilter.type = 'lowpass'; ambientFilter.frequency.value = 600; ambientFilter.Q.value = 0.4;
+    const ambientGain = audioCtx.createGain(); ambientGain.gain.value = 0;
+    src1.connect(ambientFilter).connect(ambientGain).connect(masterGain); src1.start();
+    ambientGain.gain.setTargetAtTime(0, now, 0.1); // 真实雨声替代
+
+    // 轻微的高频雨丝
+    const src2 = audioCtx.createBufferSource();
+    src2.buffer = noisePink; src2.loop = true;
+    const hp = audioCtx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = 1500;
+    const hiss = audioCtx.createGain(); hiss.gain.value = 0; // 真实雨声替代
+    src2.connect(hp).connect(hiss).connect(masterGain); src2.start();
+
+    // 呼吸般缓慢起伏的滤波
+    const lfo = audioCtx.createOscillator(); lfo.frequency.value = 0.09;
+    const lfoG = audioCtx.createGain(); lfoG.gain.value = 170;
+    lfo.connect(lfoG).connect(ambientFilter.frequency); lfo.start();
+
+    // 温暖的和声底噪
+    [110, 164.8].forEach((f, i) => {
+      const o = audioCtx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+      const g = audioCtx.createGain(); g.gain.value = 0;
+      o.connect(g).connect(masterGain); o.start();
+      g.gain.setTargetAtTime(0, now, 0.1); // 真实雨声替代
+    });
+
+    // 猫呼噜：低频噪声 + 26Hz 颤动，随清晰度渐强
+    const psrc = audioCtx.createBufferSource(); psrc.buffer = noiseBrown; psrc.loop = true;
+    const plp = audioCtx.createBiquadFilter(); plp.type = 'lowpass'; plp.frequency.value = 250;
+    const trem = audioCtx.createGain(); trem.gain.value = 0.5;
+    const plfo = audioCtx.createOscillator(); plfo.frequency.value = 26;
+    const plfoG = audioCtx.createGain(); plfoG.gain.value = 0.5;
+    plfo.connect(plfoG).connect(trem.gain); plfo.start();
+    purrMaster = audioCtx.createGain(); purrMaster.gain.value = 0;
+    psrc.connect(plp).connect(trem).connect(purrMaster).connect(masterGain); psrc.start();
+
+    audioReady = true;
+    // 初始化后立刻按当前主题设定增益：从花园主题直接开局时雨声必须为 0
+    applyVolume();
+  }
+
+  function applyVolume(){
+    const t = audioCtx ? audioCtx.currentTime : 0;
+    // 雨声/水滴：缓冲区路径统一由 GainNode 控制
+    // 花园主题只保留视频原声，雨声增益归零（猫猫主题沿用雨声）
+    if(rainGainNode) rainGainNode.gain.setTargetAtTime(rainOn() && !muted ? 0.45 : 0, t, 0.05);
+    if(dropBus) dropBus.gain.setTargetAtTime(muted ? 0 : 0.9, t, 0.05);
+    if(rainViaBuffer){
+      // 已经在用解码缓冲区播放，媒体元素必须静音，否则会双份
+      try{ rainAudio.muted = true; }catch(err){}
+      dropAudios.forEach(a => { a.muted = true; });
+    }else{
+      if(rainAudio){ rainAudio.muted = muted || !rainOn(); rainAudio.volume = rainOn() && !muted ? Math.min(1, volume * 0.45) : 0; }
+      dropAudios.forEach(a => { a.muted = muted; a.volume = muted ? 0 : Math.min(1, volume * 0.9); });
+    }
+    // 烛火声只跟随金渐层场景，音量与静音按钮统一控制
+    if(candleViaBuffer){
+      try{ candleAudio.muted = true; }catch(err){}
+      if(candleGainNode) candleGainNode.gain.setTargetAtTime(candleOn() && !muted ? CANDLE_LEVEL : 0, t, 0.05);
+    }else if(candleThroughWebAudio){
+      // 兜底：<audio> 元素直接输出，音量按场景与总音量算
+      candleAudio.muted = muted || !candleOn();
+      candleAudio.volume = candleOn() ? Math.min(1, volume * CANDLE_LEVEL) : 0;
+      if(candleGainNode) candleGainNode.gain.setTargetAtTime(0, t, 0.05);
+    }
+    // 视频保留原声（小猫叫声），跟随总音量与静音按钮
+    if(videoThroughWebAudio){
+      videoGainNodes.forEach((g,i) => { if(g) g.gain.setTargetAtTime((i === sceneIndex && !muted) ? volume : 0, t, 0.05); });
+      baseVideos.forEach(v => { v.muted = false; v.volume = 1; });
+    }else{
+      // 原生播放：只让当前画面出声，其余全部静音，避免跨主题多路叠在一起
+      allVideos.forEach(v => { v.muted = true; });
+      if(baseVideo){ baseVideo.muted = muted; baseVideo.volume = muted ? 0 : Math.min(1, volume); }
+    }
+    if(!masterGain) return;
+    masterGain.gain.setTargetAtTime(muted ? 0 : volume, t, 0.05);
+  }
+
+  // iOS Safari / 微信 WKWebView 音频解锁：
+  // 1) 用隐藏 <audio> 在真实手势里实际播放一次（全静音 buffer 不算，微信只认 HTML5 media）
+  // 2) resume AudioContext 并播放一个极短的"有声"脉冲，确保音频会话真正激活
+  // 3) 多次重试，覆盖首次手势丢失 / JSBridge 延迟就绪的机型
+  let unlockEl = null, audioUnlocked = false, unlockRetry = 0;
+  function primeMedia(){
+    try{
+      if(!unlockEl) unlockEl = $('unlockAudioEl');
+      if(!unlockEl) return;
+      unlockEl.muted = false;
+      unlockEl.volume = 0.01; // 人耳几乎听不见，但算"真实播放"
+      const p = unlockEl.play();
+      if(p && typeof p.catch === 'function') p.catch(()=>{});
+    }catch(err){}
+    // 雨声与视频原声都在手势里预热，保证移动端能出声
+    try{
+      if(rainAudio && !rainViaBuffer && rainOn()){
+        rainAudio.muted = muted;
+        rainAudio.volume = muted ? 0 : volume*0.45;
+        const rp = rainAudio.play(); if(rp && rp.catch) rp.catch(()=>{});
+      }
+    }catch(err){}
+    // 烛火声在手势里预热，仅金渐层场景需要；走缓冲区时无需预热元素
+    try{
+      if(!candleViaBuffer){
+        candleAudio.muted = muted || !candleOn();
+        candleAudio.volume = candleOn() ? Math.min(1, volume * CANDLE_LEVEL) : 0;
+        if(candleOn()){ const cp = candleAudio.play(); if(cp && cp.catch) cp.catch(()=>{}); }
+      }
+    }catch(err){}
+    // 水滴声在手势里预热一次，保证移动端首次触碰猫猫也能出声
+    // 走 Web Audio 时 AudioContext 已由 unlockAudio 解锁，无需预热元素
+    try{
+      if(!mediaThroughWebAudio){
+        const a = dropAudios[0];
+        if(a){ a.muted = false; a.volume = 0.01; const dp = a.play(); if(dp && dp.catch) dp.catch(()=>{}); }
+      }
+    }catch(err){}
+    try{
+      allVideos.forEach(v => { if(v !== baseVideo){ try{ v.pause(); }catch(err){} } });
+      if(videoThroughWebAudio){ baseVideos.forEach(v => { v.muted = false; v.volume = 1; }); }
+      else if(baseVideo){ baseVideo.muted = muted; baseVideo.volume = muted ? 0 : volume; }
+      if(baseVideo){ const vp = baseVideo.play(); if(vp && vp.catch) vp.catch(()=>{}); }
+    }catch(err){}
+  }
+  function audiblePulse(ctx){
+    // 极轻的 440Hz 短脉冲（约 60ms，音量 0.02），让系统认定"真的出声了"
+    try{
+      const dur = 0.06, sr = ctx.sampleRate;
+      const b = ctx.createBuffer(1, Math.floor(sr*dur), sr);
+      const d = b.getChannelData(0);
+      for(let i=0;i<d.length;i++){
+        const env = 1 - i/d.length;
+        d[i] = Math.sin(2*Math.PI*440*i/sr) * 0.02 * env;
+      }
+      const s = ctx.createBufferSource(); s.buffer = b;
+      const g = ctx.createGain(); g.gain.value = 1;
+      s.connect(g).connect(ctx.destination);
+      s.start(0);
+    }catch(err){}
+  }
+  function unlockAudio(){
+    primeMedia();
+    if(!audioCtx) return;
+    // iOS 除了 suspended，还会出现 interrupted（来电 / 切后台），两种都要 resume
+    if(audioCtx.state !== 'running'){
+      try{ const p = audioCtx.resume(); if(p && p.catch) p.catch(()=>{}); }catch(err){}
+    }
+    if(audioCtx.state === 'running'){
+      if(!audioUnlocked){ audiblePulse(audioCtx); audioUnlocked = true; }
+      if(unlockEl){ try{ unlockEl.pause(); }catch(err){} }
+      if(rainAudio && !rainViaBuffer && rainAudio.paused){ try{ const rp = rainAudio.play(); if(rp && rp.catch) rp.catch(()=>{}); }catch(err){} }
+      return;
+    }
+    // 未就绪则短间隔重试若干次
+    if(unlockRetry < 12){ unlockRetry++; setTimeout(unlockAudio, 120); }
+  }
+
+  function playWipe(speed){
+    if(!audioReady) return;
+    const now = audioCtx.currentTime;
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseWhite;
+    src.playbackRate.value = 0.9 + Math.random()*0.35;
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 700 + Math.min(speed, 2000)*0.9; bp.Q.value = 0.7;
+    const g = audioCtx.createGain();
+    const amp = Math.min(0.12, 0.022 + speed*0.000035);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(amp, now+0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now+0.085);
+    src.connect(bp).connect(g).connect(masterGain);
+    src.start(now); src.stop(now+0.095);
+  }
+
+  // 触碰小猫：真实水滴声。优先用解码好的 AudioBuffer（移动端最可靠），
+  // 解码没完成或失败时退回 <audio> 元素播放。
+  let dropIdx = 0;
+  function playDrop(){
+    if(audioCtx && dropBuffers.length){
+      const buf = dropBuffers[dropIdx++ % dropBuffers.length];
+      if(buf){
+        if(audioCtx.state === 'suspended'){
+          try{ const p = audioCtx.resume(); if(p && p.catch) p.catch(()=>{}); }catch(err){}
+        }
+        try{
+          const s = audioCtx.createBufferSource();
+          s.buffer = buf;
+          s.connect(dropBus || masterGain);
+          s.start(0);
+          return;
+        }catch(err){}
+      }
+    }
+    const a = dropAudios[dropIdx++ % dropAudios.length];
+    if(!a) return;
+    try{
+      a.muted = muted; a.volume = muted ? 0 : Math.min(1, volume * 0.9);
+      a.currentTime = 0;
+      const p = a.play(); if(p && p.catch) p.catch(()=>{});
+    }catch(err){}
+  }
+
+  function playBreath(){
+    if(!audioReady) return;
+    const now = audioCtx.currentTime, dur = 1.1;
+    const src = audioCtx.createBufferSource(); src.buffer = noiseWhite;
+    const bp = audioCtx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.6;
+    bp.frequency.setValueAtTime(350, now);
+    bp.frequency.linearRampToValueAtTime(1500, now+0.45);
+    bp.frequency.linearRampToValueAtTime(400, now+dur);
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.13, now+0.2);
+    g.gain.linearRampToValueAtTime(0.08, now+0.55);
+    g.gain.exponentialRampToValueAtTime(0.0001, now+dur);
+    src.connect(bp).connect(g).connect(masterGain);
+    src.start(now); src.stop(now+dur);
+  }
+
+  // ---------- canvas setup ----------
+  // 预渲染柔边画笔：擦除时用 drawImage 盖印，避免每帧创建渐变
+  function buildBrush(){
+    brushR = BRUSH();
+    const size = Math.ceil(brushR * 2 * DPR);
+    brushCanvas = document.createElement('canvas');
+    brushCanvas.width = size;
+    brushCanvas.height = size;
+    const bc = brushCanvas.getContext('2d');
+    bc.scale(DPR, DPR);
+    const g = bc.createRadialGradient(brushR, brushR, 0, brushR, brushR, brushR);
+    g.addColorStop(0, 'rgba(0,0,0,1)');
+    g.addColorStop(0.45, 'rgba(0,0,0,.97)');
+    g.addColorStop(0.75, 'rgba(0,0,0,.62)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    bc.fillStyle = g;
+    bc.beginPath(); bc.arc(brushR, brushR, brushR, 0, Math.PI*2); bc.fill();
+  }
+
+  // 雾层图与底图视频的猫脸对齐：照片相对视频略偏左，这里按画面比例做微小位移
+  function drawCover(ctx, img, w, h, alignDx = 0, alignDy = 0){
+    const ir = img.width / img.height, cr = w / h;
+    let sx = 0, sy = 0, sw = img.width, sh = img.height;
+    if(ir > cr){ sw = img.height * cr; sx = (img.width - sw)/2; }
+    else { sh = img.width / cr; sy = (img.height - sh)/2; }
+    // 让照片向右 / 向上移动：采样源区反向平移
+    sx -= alignDx / w * sw;
+    sy -= alignDy / h * sh;
+    sx = Math.max(0, Math.min(img.width - sw, sx));
+    sy = Math.max(0, Math.min(img.height - sh, sy));
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+  }
+
+  function buildFogSource(){
+    const c = fogSourceCtx;
+    c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    c.clearRect(0, 0, W, H);
+    const sc = scenes[sceneIndex];
+    drawCover(c, beforeImg, W, H, W * sc.dx, H * sc.dy);
+
+    // 额外的冷凝磨砂层
+    const grad = c.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, 'rgba(226,238,245,.16)');
+    grad.addColorStop(0.5, 'rgba(232,242,248,.08)');
+    grad.addColorStop(1, 'rgba(220,234,242,.20)');
+    c.fillStyle = grad;
+    c.fillRect(0, 0, W, H);
+
+    // 静态凝结小水珠
+    let seed = 20261207;
+    const rnd = () => { seed = (seed*1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const count = Math.round(W * H / 8500);
+    for(let i=0;i<count;i++){
+      const x = rnd()*W, y = rnd()*H, r = 0.6 + rnd()*2.2;
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI*2);
+      c.fillStyle = 'rgba(255,255,255,' + (0.08 + rnd()*0.2).toFixed(3) + ')';
+      c.fill();
+      c.beginPath(); c.arc(x - r*0.32, y - r*0.32, r*0.4, 0, Math.PI*2);
+      c.fillStyle = 'rgba(255,255,255,.45)'; c.fill();
+    }
+  }
+
+  function newRunner(y){
+    const sx = 24 + Math.random()*(W-48);
+    return {
+      x: sx,
+      baseX: sx,
+      y: (y === undefined ? -20 : y),
+      r: 2.5 + Math.random()*4,
+      speed: 16 + Math.random()*50,
+      // 全程横向偏移仅几十像素，保证以竖直下落为主
+      drift: (Math.random()-0.5)*46
+    };
+  }
+
+  function resize(){
+    if(!imagesReady || !beforeImg || !beforeImg.complete || !beforeImg.naturalWidth) return;
+    const rect = frame.getBoundingClientRect();
+    if(!rect.width || !rect.height) return;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.round(rect.width);
+    H = Math.round(rect.height);
+
+    [fogCanvas, fxCanvas].forEach(cv => {
+      cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
+    });
+    fogCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    fxCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    fogSource.width = Math.round(W*DPR);
+    fogSource.height = Math.round(H*DPR);
+
+    buildFogSource();
+    buildBrush();
+    resetFog();
+    runners = [];
+    for(let i=0;i<4;i++) runners.push(newRunner(Math.random()*H));
+    sparkles = [];
+    ripples = [];
+    strokePoints = [];
+  }
+
+  function resetFog(){
+    fogCtx.save();
+    fogCtx.setTransform(1,0,0,1,0,0);
+    fogCtx.clearRect(0,0,fogCanvas.width,fogCanvas.height);
+    fogCtx.restore();
+    fogCtx.drawImage(fogSource, 0, 0, W, H);
+    grid.fill(0); clearedCount = 0;
+    updateProgress();
+  }
+
+  function updateProgress(){
+    const pct = Math.round(clearedCount / grid.length * 100);
+    if(pct === lastPct) return;
+    lastPct = pct;
+    progressFill.style.transform = 'scaleX(' + (pct/100) + ')';
+    progressText.textContent = pct + '%';
+    if(audioReady){
+      const t = audioCtx.currentTime;
+      purrMaster.gain.setTargetAtTime(themeIndex === 0 ? Math.min(0.15, pct/100*0.17) : 0, t, 0.5);
+      ambientFilter.frequency.setTargetAtTime(520 + pct*6, t, 0.8);
+    }
+  }
+
+  function markGrid(x, y, r){
+    const cw = W/GRID_W, ch = H/GRID_H;
+    const x0 = Math.max(0, Math.floor((x-r)/cw)), x1 = Math.min(GRID_W-1, Math.floor((x+r)/cw));
+    const y0 = Math.max(0, Math.floor((y-r)/ch)), y1 = Math.min(GRID_H-1, Math.floor((y+r)/ch));
+    for(let gy=y0; gy<=y1; gy++){
+      for(let gx=x0; gx<=x1; gx++){
+        const idx = gy*GRID_W + gx;
+        if(grid[idx]) continue;
+        const cx = (gx+0.5)*cw, cy = (gy+0.5)*ch;
+        if(Math.hypot(cx-x, cy-y) <= r*0.92){ grid[idx] = 1; clearedCount++; }
+      }
+    }
+    progressDirty = true;
+  }
+
+  // 擦除采用预渲染画笔盖印，比逐点创建径向渐变快得多
+  function eraseSegment(x0, y0, x1, y1){
+    const r = brushR;
+    const dist = Math.hypot(x1-x0, y1-y0);
+    const steps = Math.max(1, Math.ceil(dist / (r*0.5)));
+    fogCtx.save();
+    fogCtx.globalCompositeOperation = 'destination-out';
+    for(let i=0;i<=steps;i++){
+      const t = i/steps;
+      const x = x0 + (x1-x0)*t, y = y0 + (y1-y0)*t;
+      fogCtx.drawImage(brushCanvas, x-r, y-r, r*2, r*2);
+      markGrid(x, y, r);
+    }
+    fogCtx.restore();
+  }
+
+  function getPos(e){
+    const r = frame.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  function isInteractiveArea(x, y){
+    const nx = x/W, ny = y/H;
+    // 猫猫主题点在猫脸附近；花园主题整幅画面都可互动
+    const cx = themeIndex === 0 ? 0.52 : 0.5, cy = themeIndex === 0 ? 0.30 : 0.46;
+    const rx = themeIndex === 0 ? 0.34 : 0.52, ry = themeIndex === 0 ? 0.27 : 0.5;
+    const dx = (nx - cx)/rx, dy = (ny - cy)/ry;
+    return dx*dx + dy*dy <= 1;
+  }
+
+  function localClarity(x, y){
+    const cw = W/GRID_W, ch = H/GRID_H;
+    const gx = Math.floor(x/cw), gy = Math.floor(y/ch);
+    let total = 0, done = 0;
+    for(let j=gy-4; j<=gy+4; j++){
+      for(let i=gx-4; i<=gx+4; i++){
+        if(i<0 || j<0 || i>=GRID_W || j>=GRID_H) continue;
+        total++; if(grid[j*GRID_W+i]) done++;
+      }
+    }
+    return total ? done/total : 0;
+  }
+
+  // 触碰小猫：柔和抚摸声 + 轻轻上扬的呼噜 + 爱心 + 呼噜气泡
+  function spawnHearts(x, y){
+    for(let i=0;i<5;i++){
+      const h = document.createElement('div');
+      h.className = 'heart'; h.textContent = '♥';
+      h.style.left = (x + (Math.random()-0.5)*44) + 'px';
+      h.style.top = (y + (Math.random()-0.5)*22) + 'px';
+      h.style.fontSize = (14 + Math.random()*14) + 'px';
+      h.style.setProperty('--dx', ((Math.random()-0.5)*90) + 'px');
+      h.style.setProperty('--dur', (1.1 + Math.random()*0.7) + 's');
+      heartsLayer.appendChild(h);
+      setTimeout(() => h.remove(), 2200);
+    }
+  }
+
+  const CAT_LINES = ['呼噜呼噜~', 'miao~', '喵呜', 'meow'];
+  const GARDEN_LINES = ['叮~', '好运袭来！', 'ding~'];
+  const SNOW_LINES = ['呼~', '不冷啦~', '唰~'];
+  const DREAM_LINES = ['啵~', 'bo~'];
+  const STAR_PATH = 'M12 1.5c1.4 6.4 4.1 9.1 10.5 10.5C16.1 13.4 13.4 16.1 12 22.5 10.6 16.1 7.9 13.4 1.5 12 7.9 10.6 10.6 7.9 12 1.5z';
+  const FLOWER_PATH = 'M12 9.4c1.6-3.6 6.4-3.6 6.4.8 0 2.3-2.2 3.6-4.4 3.4 3.6 1.6 3.6 6.4-.8 6.4-2.3 0-3.6-2.2-3.4-4.4-1.6 3.6-6.4 3.6-6.4-.8 0-2.3 2.2-3.6 4.4-3.4-3.6-1.6-3.6-6.4.8-6.4 2.3 0 3.6 2.2 3.4 4.4z';
+
+  // 梦核主题：四芒星代替爱心
+  function spawnStars(x, y){
+    for(let i=0;i<6;i++){
+      const s = document.createElement('div');
+      s.className = 'star';
+      s.innerHTML = '<svg viewBox="0 0 24 24" width="' + (14 + Math.random()*14).toFixed(0) + '" height="' + (14 + Math.random()*14).toFixed(0) + '" aria-hidden="true"><path d="' + STAR_PATH + '" fill="currentColor"/></svg>';
+      s.style.left = (x + (Math.random()-0.5)*52) + 'px';
+      s.style.top = (y + (Math.random()-0.5)*24) + 'px';
+      s.style.setProperty('--dx', ((Math.random()-0.5)*108) + 'px');
+      s.style.setProperty('--dur', (1 + Math.random()*0.7).toFixed(2) + 's');
+      starsLayer.appendChild(s);
+      setTimeout(() => s.remove(), 2200);
+    }
+  }
+
+  // 花园主题：五瓣花朵代替原来的四芒星
+  function spawnFlowers(x, y){
+    const sz = (14 + Math.random()*14).toFixed(0);
+    for(let i=0;i<6;i++){
+      const s = document.createElement('div');
+      s.className = 'flower';
+      s.innerHTML = '<svg viewBox="0 0 24 24" width="' + sz + '" height="' + sz + '" aria-hidden="true"><path d="' + FLOWER_PATH + '" fill="currentColor"/><circle cx="12" cy="12" r="1.9" fill="var(--bubble-bg)"/></svg>';
+      s.style.left = (x + (Math.random()-0.5)*52) + 'px';
+      s.style.top = (y + (Math.random()-0.5)*24) + 'px';
+      s.style.setProperty('--dx', ((Math.random()-0.5)*108) + 'px');
+      s.style.setProperty('--dur', (1 + Math.random()*0.7).toFixed(2) + 's');
+      flowersLayer.appendChild(s);
+      setTimeout(() => s.remove(), 2200);
+    }
+  }
+
+  // 冬日主题：飘落的小雪花代替爱心与四芒星
+  function spawnSnow(x, y){
+    for(let i=0;i<6;i++){
+      const s = document.createElement('div');
+      s.className = 'snowflake';
+      s.textContent = '❄︎';
+      s.style.fontSize = (16 + Math.random()*16).toFixed(0) + 'px';
+      s.style.left = (x + (Math.random()-0.5)*52) + 'px';
+      s.style.top = (y + (Math.random()-0.5)*24) + 'px';
+      s.style.setProperty('--dx', ((Math.random()-0.5)*110) + 'px');
+      s.style.setProperty('--dy', (48 + Math.random()*70).toFixed(0) + 'px');
+      s.style.setProperty('--dur', (1.1 + Math.random()*0.8).toFixed(2) + 's');
+      snowLayer.appendChild(s);
+      setTimeout(() => s.remove(), 2200);
+    }
+  }
+
+  function reactAt(x, y){
+    playDrop();
+    const lines = themeIndex === 0 ? CAT_LINES : themeIndex === 1 ? SNOW_LINES : themeIndex === 2 ? DREAM_LINES : GARDEN_LINES;
+    bubble.textContent = lines[Math.floor(Math.random()*lines.length)];
+    const bw = bubble.offsetWidth || 96;
+    bubble.style.left = Math.max(bw/2 + 8, Math.min(W - bw/2 - 8, x)) + 'px';
+    bubble.style.top = Math.max(58, y - 24) + 'px';
+    bubble.classList.remove('show'); void bubble.offsetWidth; bubble.classList.add('show');
+    if(themeIndex === 0) spawnHearts(x, y);
+    else if(themeIndex === 1) spawnSnow(x, y);
+    else if(themeIndex === 2) spawnStars(x, y);
+    else spawnFlowers(x, y);
+    ripples.push({ x:x, y:y, r:6, life:0.7 });
+  }
+
+  function startRefog(duration, silent){
+    if(!started) return;
+    if(!silent) playBreath();
+    refogging = true; refogT = 0; refogDur = duration || 900; refogPrev = 0;
+    refogPct = Math.max(0, lastPct); // 记住回雾前的进度，让数字跟着雾一起退回 0
+    grid.fill(0); clearedCount = 0; updateProgress();
+  }
+
+  // ---------- interaction ----------
+  // 禁止浏览器原生拖拽/长按选择，否则 pointer 事件会被 pointercancel 中断
+  frame.addEventListener('dragstart', e => e.preventDefault());
+  frame.addEventListener('contextmenu', e => e.preventDefault());
+
+  frame.addEventListener('pointerdown', e => {
+    if(!started) return;
+    if(e.pointerType === 'mouse' && e.button !== 0) return; // 仅响应鼠标左键
+    if(e.target.closest('.hud, .restore, .start')) return;
+    e.preventDefault();
+    pointerDown = true;
+    refogging = false; idleRefogging = false;
+    const p = getPos(e);
+    lastX = downX = lastStrokeX = p.x; lastY = downY = lastStrokeY = p.y;
+    strokePoints.length = 0;
+    lastMoveTime = performance.now(); movedDist = 0;
+    lastInteraction = performance.now();
+    try { frame.setPointerCapture(e.pointerId); } catch(err){}
+    eraseSegment(p.x, p.y, p.x, p.y);
+    // 不在按下瞬间放擦除声：轻点小猫时只应有水滴声，不该混进擦玻璃的沙沙声
+  });
+
+  // 记录轨迹点，实际擦除放到 requestAnimationFrame 里按帧合并，跟随手指更顺滑
+  frame.addEventListener('pointermove', e => {
+    if(!pointerDown) return;
+    const p = getPos(e);
+    const now = performance.now();
+    const dt = Math.max(1, now - lastMoveTime);
+    const speed = Math.hypot(p.x-lastX, p.y-lastY)/dt*1000;
+    movedDist += Math.hypot(p.x-lastX, p.y-lastY);
+    strokePoints.push(p);
+    if(now - lastWipeSound > 55){ playWipe(Math.min(speed, 2400)); lastWipeSound = now; }
+    lastX = p.x; lastY = p.y; lastMoveTime = now; lastInteraction = now;
+  });
+
+  function endPointer(e){
+    if(!pointerDown) return;
+    pointerDown = false;
+    // 收尾时把尚未处理的轨迹点补完，避免抬手丢失最后一段
+    if(strokePoints.length){
+      let px = lastStrokeX, py = lastStrokeY;
+      for(const pt of strokePoints){ eraseSegment(px, py, pt.x, pt.y); px = pt.x; py = pt.y; }
+      lastStrokeX = px; lastStrokeY = py;
+      strokePoints.length = 0;
+      progressDirty = true;
+    }
+    // 手指比鼠标抖，触摸放宽到 16px，避免轻点小猫时被判成"擦玻璃"而不触发互动
+    const tapLimit = (e && e.pointerType === 'touch') ? 16 : 10;
+    if(e && movedDist < tapLimit){
+      const p = getPos(e);
+      if(isInteractiveArea(p.x, p.y) && localClarity(p.x, p.y) > 0.22) reactAt(p.x, p.y);
+    }
+  }
+  frame.addEventListener('pointerup', endPointer);
+  frame.addEventListener('pointercancel', () => { pointerDown = false; });
+
+  // ---------- controls ----------
+  // Hallmark 动效收敛：不再注入涟漪/入场/tick 等装饰动效，
+  // 交互反馈只由 CSS 状态变化承担（hover 变深、按下 1px 下沉、状态光晕）。
+
+
+  // 首页画面切换：按猫咪品种命名
+  function applyScene(index){
+    if(index < 0 || index >= scenes.length) return;
+    sceneIndex = index;
+    beforeImg = beforeImgs[index];
+    baseVideo = baseVideos[index];
+    allVideos.forEach(v => {
+      v.classList.toggle('active', v === baseVideo);
+      if(v !== baseVideo){ try{ v.pause(); }catch(err){} }
+      v.muted = v === baseVideo ? muted : true;
+      v.volume = muted ? 0 : volume;
+    });
+    // 烛火声随金渐层场景开启，切走时静音，始终不抢占雨声
+    if(candleViaBuffer){
+      try{ candleAudio.muted = true; }catch(err){}
+      if(candleGainNode) candleGainNode.gain.setTargetAtTime(candleOn() && !muted ? CANDLE_LEVEL : 0, audioCtx.currentTime, 0.05);
+    }else{
+      candleAudio.muted = muted || !candleOn();
+      candleAudio.volume = candleOn() ? Math.min(1, volume * CANDLE_LEVEL) : 0;
+      if(candleOn()){ try{ const cp = candleAudio.play(); if(cp && cp.catch) cp.catch(()=>{}); }catch(err){} }
+      else { try{ candleAudio.pause(); }catch(err){} }
+    }
+    // 切换画面时清掉上一场景残留的气泡，新场景重新起雾后再触发
+    bubble.classList.remove('show');
+    document.querySelectorAll('.scene-btn').forEach((b,i)=>b.classList.toggle('on', i===index));
+    if(imagesReady){
+      resize();
+      if(started){ try{ const p = baseVideo.play(); if(p && p.catch) p.catch(()=>{}); }catch(err){} }
+    }
+  }
+  // 画面按钮：按当前主题生成，始终是「图标 + 名称」，不显示编号
+  function renderSceneButtons(){
+    sceneSwitch.innerHTML = '';
+    scenes.forEach((sc, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'scene-btn' + (i === sceneIndex ? ' on' : '');
+      btn.type = 'button';
+      btn.dataset.scene = String(i);
+      btn.innerHTML = ALL_ICONS[sc.icon] + sc.name;
+      const stop = e => e.stopPropagation();
+      btn.addEventListener('pointerdown', stop);
+      btn.addEventListener('touchstart', stop, {passive:true});
+      btn.addEventListener('keydown', stop);
+      btn.addEventListener('click', e => { e.stopPropagation(); applyScene(i); });
+      sceneSwitch.appendChild(btn);
+    });
+    sceneSwitch.setAttribute('aria-label', '选择' + THEMES[themeIndex].name + '画面');
+    const nextName = THEMES[(themeIndex + 1) % THEMES.length].name;
+    themeNextBtn.textContent = '前往' + nextName;
+    themeNextBtn.setAttribute('aria-label', '前往' + nextName + '主题');
+  }
+
+  // 主题资源按需加载：首屏只下载猫猫主题，切到花园时再取那六套
+  function ensureThemeLoaded(ti, cb){
+    if(themeLoaded[ti] === 2){ if(cb) cb(); return; }
+    if(themeLoaded[ti] === 1){ themeWaiters[ti].push(cb); return; }
+    themeLoaded[ti] = 1; themeWaiters[ti] = [cb].filter(Boolean);
+    const list = THEMES[ti].scenes;
+    let need = list.length * 2, done = 0;
+    const one = () => {
+      if(++done < need) return;
+      themeLoaded[ti] = 2;
+      themeWaiters[ti].forEach(f => { if(f) f(); });
+      themeWaiters[ti] = [];
+    };
+    list.forEach((sc, i) => {
+      const img = beforeImgsByTheme[ti][i];
+      if(!img.getAttribute('src')){
+        img.addEventListener('load', one, {once:true});
+        img.addEventListener('error', one, {once:true});
+        img.src = sc.fog;
+      }else one();
+      const v = videosByTheme[ti][i];
+      if(!v.dataset.loaded){
+        const mark = () => { v.dataset.loaded = '1'; one(); };
+        v.addEventListener('loadeddata', mark, {once:true});
+        v.addEventListener('error', mark, {once:true});
+        v.src = v.dataset.src || sc.video;
+        v.load();
+      }else one();
+    });
+  }
+  const themeWaiters = [[],[],[],[]];
+
+  function selectTheme(ti){
+    if(!Number.isFinite(ti) || ti === themeIndex || ti < 0 || ti >= THEMES.length) return;
+    themeIndex = ti;
+    scenes = THEMES[ti].scenes;
+    beforeImgs = beforeImgsByTheme[ti];
+    baseVideos = videosByTheme[ti];
+    sceneIndex = 0;
+    beforeImg = beforeImgs[0];
+    baseVideo = baseVideos[0];
+
+    const t = THEMES[ti];
+    themeSwitch.dataset.theme = String(ti);
+    themeSwitch.querySelectorAll('.theme-btn').forEach(b => b.classList.toggle('on', Number(b.dataset.theme) === ti));
+    startTitle.textContent = t.title;
+    startDesc.innerHTML = t.desc;
+    startPreview.style.backgroundImage = 'url(' + t.scenes[0].fog + ')';
+    startOverlay.classList.toggle('winter', ti === 1);
+    startOverlay.classList.toggle('dream', ti === 2);
+    startOverlay.classList.toggle('garden', ti === 3);
+    themeTitle.innerHTML = t.title + '<small>' + t.subtitle + '</small>';
+    renderSceneButtons();
+    bubble.classList.remove('show');
+    applyVolume(); // 花园主题立即关掉雨声，只留视频原声
+    // 主题切换是硬切换：增益直接落位，避免渐变期间残留雨声
+    if(audioCtx && rainGainNode){
+      const rg = rainOn() && !muted ? 0.45 : 0;
+      rainGainNode.gain.cancelScheduledValues(audioCtx.currentTime);
+      rainGainNode.gain.setValueAtTime(rg, audioCtx.currentTime);
+      rainGainNode.gain.value = rg;
+    }
+
+    ensureThemeLoaded(ti, () => {
+      allVideos.forEach(v => {
+        v.classList.remove('active');
+        v.muted = true;
+        if(v !== baseVideo){ try{ v.pause(); }catch(err){} }
+      });
+      baseVideo.classList.add('active');
+      baseVideo.muted = muted;
+      baseVideo.volume = muted ? 0 : volume;
+      if(imagesReady) resize();
+      if(started){ try{ const p = baseVideo.play(); if(p && p.catch) p.catch(()=>{}); }catch(err){} }
+    });
+  }
+  const stopThemeBubble = e => e.stopPropagation();
+  themeSwitch.addEventListener('pointerdown', stopThemeBubble);
+  themeSwitch.addEventListener('touchstart', stopThemeBubble, {passive:true});
+  themeSwitch.addEventListener('click', stopThemeBubble);
+  themeSwitch.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); selectTheme(Number(e.target.dataset.theme)); }
+  });
+  themeSwitch.querySelectorAll('.theme-btn').forEach(btn => {
+    btn.addEventListener('click', e => { e.stopPropagation(); selectTheme(Number(btn.dataset.theme)); });
+    btn.addEventListener('pointerdown', e => e.stopPropagation());
+    btn.addEventListener('touchstart', e => e.stopPropagation(), {passive:true});
+  });
+  // 画面页的「前往下一主题」按钮，与首页滑块共用同一套切换逻辑
+  const stopNextBubble = e => e.stopPropagation();
+  themeNextBtn.addEventListener('pointerdown', stopNextBubble);
+  themeNextBtn.addEventListener('touchstart', stopNextBubble, {passive:true});
+  themeNextBtn.addEventListener('keydown', stopNextBubble);
+  themeNextBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    selectTheme((themeIndex + 1) % THEMES.length);
+  });
+  renderSceneButtons();
+  startPreview.style.backgroundImage = 'url(' + THEMES[0].scenes[0].fog + ')';
+
+  function begin(){
+    if(started) return;
+    started = true;
+    initAudio();
+    unlockRetry = 0;
+    unlockAudio(); // 必须在手势同步栈内播放一次以解锁 iOS/微信音频
+    // 真实雨声背景音乐：手势栈内播放，音量压低以突出视频原声
+    try{
+      if(!rainViaBuffer && rainAudio && rainOn()){
+        rainAudio.muted = muted; rainAudio.volume = muted ? 0 : volume * 0.45;
+        const rp = rainAudio.play(); if(rp && rp.catch) rp.catch(()=>{});
+      }
+    }catch(err){}
+    try{
+      if(!candleViaBuffer){
+        candleAudio.muted = muted || !candleOn();
+        candleAudio.volume = candleOn() ? Math.min(1, volume * CANDLE_LEVEL) : 0;
+        if(candleOn()){ const cp = candleAudio.play(); if(cp && cp.catch) cp.catch(()=>{}); }
+      }
+    }catch(err){}
+    // 底图视频：保留原声（小猫叫声）循环播放，手势里触发以绕过自动播放限制
+    try{ allVideos.forEach(v => { if(v !== baseVideo){ try{ v.pause(); }catch(err){} } }); }catch(err){}
+    try{
+      allVideos.forEach(v => { v.muted = true; });
+      baseVideo.muted = muted; baseVideo.volume = muted ? 0 : volume;
+      const vp = baseVideo.play(); if(vp && vp.catch) vp.catch(()=>{});
+    }catch(err){}
+    startOverlay.classList.add('hide');
+    hud.classList.remove('hidden');
+    setTimeout(() => { startOverlay.style.display = 'none'; }, 650);
+    lastInteraction = performance.now();
+  }
+  // 用 touchstart / pointerdown 这类真实手势触发，微信里 click 常被延迟或忽略
+  startOverlay.addEventListener('pointerdown', begin);
+  startOverlay.addEventListener('touchstart', begin, {passive:true});
+  startOverlay.addEventListener('click', begin);
+  startOverlay.addEventListener('keydown', e => {
+    if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); begin(); }
+  });
+
+  // 微信内置浏览器需等 JSBridge 就绪后才能可靠播放
+  if(window.WeixinJSBridge){
+    WeixinJSBridge.invoke('getNetworkType', {}, () => { if(started){ primeMedia(); unlockRetry = 0; unlockAudio(); } });
+  } else {
+    document.addEventListener('WeixinJSBridgeReady', () => { if(started){ primeMedia(); unlockRetry = 0; unlockAudio(); } }, false);
+  }
+  // 首次真实触摸再补一次解锁，覆盖部分机型手势丢失的情况
+  document.addEventListener('touchend', () => { unlockRetry = 0; unlockAudio(); }, {passive:true});
+  // 雨声守护：个别手机系统仍会暂停背景音频，定期检测并自动恢复
+  setInterval(() => {
+    if(!started || document.hidden || !rainAudio || !rainOn()) return;
+    // 已经用解码缓冲区播放，无需守护媒体元素
+    if(rainViaBuffer){
+      if(audioCtx && audioCtx.state === 'suspended'){ unlockRetry = 0; unlockAudio(); }
+      return;
+    }
+    if(!rainAudio.paused) return;
+    try{
+      rainAudio.muted = muted;
+      rainAudio.volume = muted ? 0 : volume * 0.45;
+      const p = rainAudio.play(); if(p && p.catch) p.catch(()=>{});
+    }catch(err){}
+  }, 1500);
+  // 烛火声守护：个别系统暂停后自动恢复（仅金渐层场景）
+  setInterval(() => {
+    if(!started || document.hidden || candleViaBuffer || !candleOn()) return;
+    if(!candleAudio || !candleAudio.paused) return;
+    try{
+      candleAudio.muted = muted;
+      candleAudio.volume = Math.min(1, volume * CANDLE_LEVEL);
+      const p = candleAudio.play(); if(p && p.catch) p.catch(()=>{});
+    }catch(err){}
+  }, 1500);
+  // 切回前台时恢复被系统挂起的音频上下文
+  document.addEventListener('visibilitychange', () => {
+    if(!document.hidden){
+      primeMedia();
+      if(audioCtx && audioCtx.state === 'suspended'){ unlockRetry = 0; unlockAudio(); }
+      if(!rainViaBuffer && rainOn()){ try{ const rp = rainAudio.play(); if(rp && rp.catch) rp.catch(()=>{}); }catch(err){} }
+      try{
+        if(!candleViaBuffer){
+          candleAudio.muted = muted || !candleOn();
+          candleAudio.volume = candleOn() ? Math.min(1, volume * CANDLE_LEVEL) : 0;
+          if(candleOn()){ const cp = candleAudio.play(); if(cp && cp.catch) cp.catch(()=>{}); }
+        }
+      }catch(err){}
+      try{ allVideos.forEach(v => { if(v !== baseVideo){ try{ v.pause(); }catch(err){} } }); }catch(err){}
+      try{
+        if(videoThroughWebAudio){ baseVideos.forEach(v => { v.muted = false; v.volume = 1; }); }
+        else { baseVideo.muted = muted; baseVideo.volume = muted ? 0 : volume; }
+        const vp = baseVideo.play(); if(vp && vp.catch) vp.catch(()=>{});
+      }catch(err){}
+    }
+  });
+
+  brushSlider.addEventListener('input', e => {
+    e.stopPropagation();
+    brushScale = +e.target.value / 100;
+    brushVal.textContent = e.target.value + '%';
+    buildBrush(); // 按新尺寸重建预渲染画笔
+    lastInteraction = performance.now();
+  });
+  refogBtn.addEventListener('click', e => { e.stopPropagation(); startRefog(900, false); });
+  breathBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    breathEnabled = !breathEnabled;
+    breathBtn.classList.toggle('on', breathEnabled);
+    breathBtn.textContent = '自动回雾：' + (breathEnabled ? '开' : '关');
+    breathBtn.setAttribute('aria-pressed', String(breathEnabled));
+    lastInteraction = performance.now();
+  });
+  hideBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    hud.classList.add('hidden');
+    restoreBtn.classList.add('show');
+  });
+  restoreBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    hud.classList.remove('hidden');
+    restoreBtn.classList.remove('show');
+  });
+  function syncMuteUI(){
+    muteBtn.classList.toggle('muted', muted);
+    soundFab.classList.toggle('muted', muted);
+    muteBtn.setAttribute('aria-label', muted ? '取消静音' : '静音');
+    soundFab.setAttribute('aria-label', muted ? '声音（已静音）' : '声音设置');
+  }
+  volumeSlider.addEventListener('input', e => {
+    e.stopPropagation();
+    volume = +e.target.value / 100;
+    if(volume > 0){ muted = false; syncMuteUI(); }
+    applyVolume();
+  });
+  muteBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    muted = !muted;
+    syncMuteUI();
+    applyVolume();
+  });
+  // 圆形声音按钮：点开/收起音量面板
+  function setSoundPanel(open){
+    soundPanel.classList.toggle('open', open);
+    soundFab.setAttribute('aria-expanded', String(open));
+  }
+  soundFab.addEventListener('click', e => {
+    e.stopPropagation();
+    setSoundPanel(!soundPanel.classList.contains('open'));
+    lastInteraction = performance.now();
+  });
+  // 点面板外部时收起（不影响擦玻璃）
+  frame.addEventListener('pointerdown', e => {
+    if(soundPanel.classList.contains('open') && !e.target.closest('.sound-control')) setSoundPanel(false);
+  }, true);
+
+  // ---------- animation loop ----------
+  let lastFrame = performance.now();
+  function animate(now){
+    const dt = Math.min(0.05, (now - lastFrame)/1000);
+    lastFrame = now;
+
+    fxCtx.clearRect(0, 0, W, H);
+
+    // 按帧合并擦除轨迹：跟随手指顺滑，避免高频事件里反复创建渐变
+    if(strokePoints.length){
+      let px = lastStrokeX, py = lastStrokeY;
+      for(const pt of strokePoints){ eraseSegment(px, py, pt.x, pt.y); px = pt.x; py = pt.y; }
+      lastStrokeX = px; lastStrokeY = py;
+      strokePoints.length = 0;
+    }
+    if(progressDirty){ progressDirty = false; updateProgress(); }
+
+    // 自动回雾：静置片刻后缓缓重新凝结
+    if(breathEnabled && started && !refogging && !pointerDown){
+      const idle = now - lastInteraction;
+      if(idle > 4000 && !idleRefogging){ idleRefogging = true; startRefog(3600, true); }
+    }
+
+    // 起雾动画
+    if(refogging){
+      refogT += dt*1000;
+      const t = Math.min(1, refogT/refogDur);
+      // 先快后慢：静置后马上能看见雾涌上来，结尾慢慢收住
+      const ease = 1 - Math.pow(1 - t, 2);
+      const add = (ease - refogPrev) / Math.max(0.0001, 1 - refogPrev);
+      fogCtx.save();
+      fogCtx.globalAlpha = Math.max(0, Math.min(1, add));
+      fogCtx.drawImage(fogSource, 0, 0, W, H);
+      fogCtx.restore();
+      refogPrev = ease;
+      // 进度随雾回退，而不是瞬间清零
+      const shown = Math.round(refogPct * (1 - ease));
+      progressText.textContent = shown + '%';
+      progressFill.style.transform = 'scaleX(' + (shown/100) + ')';
+      if(t >= 1){ refogging = false; resetFog(); idleRefogging = false; }
+    }
+
+    // 滑落的水珠：以竖直下落为主，仅随高度做平缓单调的轻微偏折（无左右摆动）
+    for(const d of runners){
+      d.y += d.speed*dt;
+      const t = Math.max(0, Math.min(1, (d.y + 20) / (H + 40)));
+      d.x = d.baseX + d.drift * t * t * (3 - 2*t); // smoothstep：平滑单调偏折
+      if(d.y > H+25){ Object.assign(d, newRunner(-20)); continue; }
+      fogCtx.save();
+      fogCtx.globalCompositeOperation = 'destination-out';
+      fogCtx.beginPath(); fogCtx.arc(d.x, d.y, d.r*0.5, 0, Math.PI*2);
+      fogCtx.fillStyle = 'rgba(0,0,0,.08)'; fogCtx.fill();
+      fogCtx.restore();
+      const g = fxCtx.createRadialGradient(d.x-d.r*0.3, d.y-d.r*0.3, 0, d.x, d.y, d.r);
+      g.addColorStop(0, 'rgba(255,255,255,.8)');
+      g.addColorStop(0.6, 'rgba(255,255,255,.12)');
+      g.addColorStop(1, 'rgba(255,255,255,.3)');
+      fxCtx.fillStyle = g;
+      fxCtx.beginPath(); fxCtx.arc(d.x, d.y, d.r, 0, Math.PI*2); fxCtx.fill();
+    }
+
+    // 擦拭时残留的水光
+    for(let i=sparkles.length-1; i>=0; i--){
+      const s = sparkles[i];
+      s.life -= dt*1.6;
+      if(s.life <= 0){ sparkles.splice(i,1); continue; }
+      fxCtx.beginPath(); fxCtx.arc(s.x, s.y, s.r*(0.6+s.life), 0, Math.PI*2);
+      fxCtx.fillStyle = 'rgba(255,255,255,' + (s.life*0.22).toFixed(3) + ')';
+      fxCtx.fill();
+    }
+
+    // 触碰小猫时的水波涟漪
+    for(let i=ripples.length-1; i>=0; i--){
+      const rp = ripples[i];
+      rp.life -= dt*1.4; rp.r += dt*70;
+      if(rp.life <= 0){ ripples.splice(i,1); continue; }
+      fxCtx.beginPath(); fxCtx.arc(rp.x, rp.y, rp.r, 0, Math.PI*2);
+      fxCtx.strokeStyle = 'rgba(220,245,248,' + (rp.life*0.25).toFixed(3) + ')';
+      fxCtx.lineWidth = 1.2; fxCtx.stroke();
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  // ---------- boot ----------
+  let booted = false;
+  function boot(){ if(booted) return; booted = true; imagesReady = true; resize(); requestAnimationFrame(animate); }
+  // 只等当前（猫猫）主题加载完成；花园主题在用户切换时再取
+  ensureThemeLoaded(0, boot);
+  setTimeout(boot, 4000); // 兜底：媒体加载异常时仍能进入游戏
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resize, 180);
+  });
+})();
+</script>
+</body>
+</html>
