@@ -1761,6 +1761,7 @@
     cropZoom.value = '100'; cropZoomVal.textContent = '100%';
     cropZoomTmp = 1; cropPanXTmp = 0; cropPanYTmp = 0;
     cropPointers.clear(); cropDrag = null; cropPinch = null;
+    stopCropPreviewLoop();
     customModal.classList.add('open');
     // 点开自定义就切到白噪音：预置视频（猫叫）、雨声、烛火全部停下
     customAudition = true;
@@ -1769,6 +1770,7 @@
   }
   function closeCustomModal(){
     customModal.classList.remove('open');
+    stopCropPreviewLoop();
     // 取消时丢弃未确认的临时素材
     if(cropUrl && cropUrl !== customUrl){ releaseUrl(cropUrl); cropUrl = ''; }
     cropMedia = null; cropReady = false; cropDrag = null; cropPinch = null;
@@ -1793,7 +1795,8 @@
     let media;
     if(isVideo){
       media = document.createElement('video');
-      media.playsInline = true; media.preload = 'auto'; media.muted = true;
+      media.playsInline = true; media.preload = 'auto'; media.muted = true; media.autoplay = true;
+      media.setAttribute('playsinline', ''); media.setAttribute('webkit-playsinline', '');
     }else{
       media = new Image();
     }
@@ -1813,6 +1816,7 @@
       if(isVideo){
         media.loop = true; media.muted = true;
         const vp = media.play(); if(vp && vp.catch) vp.catch(()=>{});
+        startCropPreviewLoop();
       }
       renderCropPreview();
     };
@@ -1830,7 +1834,11 @@
     const r = cropCanvas.getBoundingClientRect();
     if(!r.width || !r.height) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    cropCanvas.width = Math.round(r.width*dpr); cropCanvas.height = Math.round(r.height*dpr);
+    const cw = Math.round(r.width*dpr), ch = Math.round(r.height*dpr);
+    // 只在尺寸变化时重建画布，避免逐帧重设尺寸带来的清空与开销
+    if(cropCanvas.width !== cw || cropCanvas.height !== ch){
+      cropCanvas.width = cw; cropCanvas.height = ch;
+    }
     cropCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     cropCtx.clearRect(0, 0, r.width, r.height);
     if(cropReady && cropMedia){
@@ -1839,6 +1847,23 @@
       cropCtx.fillStyle = 'rgba(255,255,255,.05)';
       cropCtx.fillRect(0, 0, r.width, r.height);
     }
+  }
+
+  // 视频预览必须逐帧重绘：视频元素不会自动把画面推到画布上，
+  // 只在拖动/缩放时画一次的话，选完文件后框里会一直空着（真机上尤其明显）。
+  let cropRaf = 0;
+  function cropPreviewTick(){
+    cropRaf = 0;
+    if(!customModal.classList.contains('open') || cropKind !== 'video' || !cropReady) return;
+    renderCropPreview();
+    cropRaf = requestAnimationFrame(cropPreviewTick);
+  }
+  function startCropPreviewLoop(){
+    if(cropRaf) return;
+    cropRaf = requestAnimationFrame(cropPreviewTick);
+  }
+  function stopCropPreviewLoop(){
+    if(cropRaf){ cancelAnimationFrame(cropRaf); cropRaf = 0; }
   }
 
   // 画幅手势：单指拖动平移，双指捏合缩放；pan 以可移动范围的比例计，限制在 -1..1
@@ -1930,6 +1955,8 @@
   // 确认使用：把临时素材切换为正式素材，进入自定义模式并重新起雾
   function useCustomMedia(){
     if(!cropReady || !cropMedia){ cropError.textContent = '请先选择一个图片或视频'; return; }
+    // 弹窗里的预览元素稍后要丢弃，先存下来（cropMedia 下面会被置空）
+    const tempMedia = cropKind === 'video' ? cropMedia : null;
     // 释放上一份正式素材
     if(customVideo) { try{ customVideo.pause(); }catch(err){} customVideo.removeAttribute('src'); customVideo.load(); }
     if(customUrl) releaseUrl(customUrl);
@@ -1950,7 +1977,7 @@
     if(customKind === 'video'){
       // 弹窗里的临时元素只用于预览；正式播放必须交给 #customVideo，
       // 并且绘制也用同一个元素 —— 画一个已暂停的副本就会出现「视频不动」。
-      const cropEl = cropMedia;
+      const cropEl = tempMedia;
       customVideo.src = customUrl; customVideo.loop = true; customVideo.muted = true;
       customVideo.volume = 0;
       customVideo.style.display = 'block';
