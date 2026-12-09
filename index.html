@@ -1340,60 +1340,52 @@
     ctx.drawImage(media, sx, sy, sw, sh, 0, 0, w, h);
   }
 
+  // 程序化磨砂雾层：半透明白纱 + 低频雾团 + 水汽水滴纹理。
+  // 自定义场景与「动态」主题画面共用 —— 不含任何画面主体，所以不会和视频里的主体叠成重影。
+  function paintSoftFog(c){
+    const veil = c.createLinearGradient(0, 0, W, H);
+    veil.addColorStop(0, 'rgba(248,251,253,.62)');
+    veil.addColorStop(0.45, 'rgba(244,249,252,.55)');
+    veil.addColorStop(1, 'rgba(237,245,250,.64)');
+    c.fillStyle = veil;
+    c.fillRect(0, 0, W, H);
+    // 低频雾团：白纱有厚有薄，避免整块平涂的塑料感
+    let fseed = 20261209;
+    const frnd = () => { fseed = (fseed*1664525 + 1013904223) >>> 0; return fseed/4294967296; };
+    c.save();
+    c.filter = 'blur(' + Math.round(W*0.06) + 'px)';
+    for(let i=0;i<16;i++){
+      const bx = frnd()*W, by = frnd()*H, br = W*(0.18 + frnd()*0.24);
+      const g = c.createRadialGradient(bx, by, 0, bx, by, br);
+      g.addColorStop(0, 'rgba(252,254,255,' + (0.10 + frnd()*0.10).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(252,254,255,0)');
+      c.fillStyle = g;
+      c.fillRect(bx-br, by-br, br*2, br*2);
+    }
+    c.restore();
+    // 水汽与细水滴纹理：整幅平铺，不跟随视频内容
+    if(vaporImg.complete && vaporImg.naturalWidth){
+      c.save();
+      c.globalAlpha = 0.94;
+      c.drawImage(vaporImg, 0, 0, W, H);
+      c.restore();
+    }
+  }
+
   function buildFogSource(){
     const c = fogSourceCtx;
     c.setTransform(DPR, 0, 0, DPR, 0, 0);
     c.clearRect(0, 0, W, H);
     if(customMode && customReady){
-      // 自定义画面：雾层不再从视频首帧合成（那样没擦之前视频是静止的），
-      // 改成一层半透明磨砂直接盖在整个视频上 —— 视频在雾后面继续播放，
-      // 擦开的地方露出清晰画面。
-      const veil = c.createLinearGradient(0, 0, W, H);
-      veil.addColorStop(0, 'rgba(248,251,253,.62)');
-      veil.addColorStop(0.45, 'rgba(244,249,252,.55)');
-      veil.addColorStop(1, 'rgba(237,245,250,.64)');
-      c.fillStyle = veil;
-      c.fillRect(0, 0, W, H);
-      // 低频雾团：白纱有厚有薄，避免整块平涂的塑料感
-      let fseed = 20261209;
-      const frnd = () => { fseed = (fseed*1664525 + 1013904223) >>> 0; return fseed/4294967296; };
-      c.save();
-      c.filter = 'blur(' + Math.round(W*0.06) + 'px)';
-      for(let i=0;i<16;i++){
-        const bx = frnd()*W, by = frnd()*H, br = W*(0.18 + frnd()*0.24);
-        const g = c.createRadialGradient(bx, by, 0, bx, by, br);
-        g.addColorStop(0, 'rgba(252,254,255,' + (0.10 + frnd()*0.10).toFixed(3) + ')');
-        g.addColorStop(1, 'rgba(252,254,255,0)');
-        c.fillStyle = g;
-        c.fillRect(bx-br, by-br, br*2, br*2);
-      }
-      c.restore();
-      // 水汽与细水滴纹理：整幅平铺，不跟随视频内容
-      if(vaporImg.complete && vaporImg.naturalWidth){
-        c.save();
-        c.globalAlpha = 0.94;
-        c.drawImage(vaporImg, 0, 0, W, H);
-        c.restore();
-      }
+      // 自定义画面：半透明磨砂直接盖在整个视频上，视频在雾后面继续播放
+      paintSoftFog(c);
       customFogReady = true;
     }else{
       const sc = scenes[sceneIndex];
       if(sc.live){
-        // 「雾层 + 视频」：雾层不再整块盖死画面，改成半透明叠在正在播放的视频上，
-        // 没擦之前视频就在雾后面继续动，擦开的地方变清晰。
-        c.save();
-        c.globalAlpha = 0.68;
-        drawCover(c, beforeImg, W, H, W * sc.dx, H * sc.dy);
-        c.restore();
-        // 补一层水汽与薄白纱，让它像起雾的玻璃，而不是半透明的照片
-        if(vaporImg.complete && vaporImg.naturalWidth){
-          c.save();
-          c.globalAlpha = 0.58;
-          c.drawImage(vaporImg, 0, 0, W, H);
-          c.restore();
-        }
-        c.fillStyle = 'rgba(248,251,253,.22)';
-        c.fillRect(0, 0, W, H);
+        // 「动态雾层 + 视频」：不叠固定雾图（会和画面里的主体错位成重影），
+        // 改用与自定义场景相同的程序化磨砂，视频在雾后面照常播放。
+        paintSoftFog(c);
       }else{
         drawCover(c, beforeImg, W, H, W * sc.dx, H * sc.dy);
       }
@@ -1435,7 +1427,10 @@
   }
 
   function resize(){
-    if(!imagesReady || !beforeImg || !beforeImg.complete || !beforeImg.naturalWidth) return;
+    if(!imagesReady && !customMode) return;
+    // 「动态」场景的雾层是程序化生成的，不依赖起雾图，不必等图加载
+    const needFogImg = !customMode && !scenes[sceneIndex].live;
+    if(needFogImg && (!beforeImg || !beforeImg.complete || !beforeImg.naturalWidth)) return;
     const rect = frame.getBoundingClientRect();
     if(!rect.width || !rect.height) return;
     DPR = Math.min(window.devicePixelRatio || 1, 2);
