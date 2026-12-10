@@ -423,6 +423,30 @@
   /* 自定义媒体源：不显示，但仍解码播放以驱动底层 canvas 绘制与音频 */
   .custom-source{ position:absolute; left:-9999px; top:-9999px; width:2px; height:2px; opacity:0; pointer-events:none; }
 
+  /* ---------- 导出图片：按钮与预览层 ---------- */
+  .export-btn.hidden{ display:none; }
+  .export-modal{
+    position:absolute; inset:0; z-index:34; display:none;
+    align-items:center; justify-content:center; padding:20px;
+    background:var(--veil-outer); pointer-events:auto;
+  }
+  .export-modal.open{ display:flex; }
+  .export-card{
+    width:min(100%, 340px); display:flex; flex-direction:column; gap:12px;
+    padding:16px; border:1px solid var(--line-soft); border-radius:20px;
+    background:var(--glass-strong); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+  }
+  .export-head{ text-align:center; }
+  .export-head h2{ margin:0; font-family:var(--font-serif); font-size:16px; color:var(--ink); }
+  .export-head p{ margin:5px 0 0; font-size:11px; line-height:1.6; color:var(--muted); }
+  .export-shot{
+    display:block; width:100%; max-height:52vh; object-fit:contain;
+    border:1px solid var(--line-soft); border-radius:12px; background:var(--frame-bg);
+    -webkit-touch-callout:default; user-select:auto;
+  }
+  .export-actions{ display:flex; gap:8px; }
+  .export-actions .btn{ flex:1; min-height:40px; font-size:12px; }
+
 
   .scene-line{ display:flex; flex-direction:column; align-items:center; gap:4px; width:100%; }
   .scene-switch{ display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:5px; width:min(100%, 316px); }
@@ -552,6 +576,7 @@
         </div>
         <div class="btn-line">
           <button class="btn" id="customBtn">自定义雾窗场景</button>
+          <button class="btn export-btn hidden" id="exportBtn">导出图片</button>
           <button class="btn" id="refogBtn">哈气起雾</button>
           <button class="btn" id="hideBtn">沉浸式</button>
           <button class="btn" id="breathBtn" aria-pressed="false">自动回雾：关</button>
@@ -607,6 +632,19 @@
         <input type="file" id="customFileInput" accept="image/*,video/*" hidden>
       </div>
     </div>
+    <div class="export-modal" id="exportModal" role="dialog" aria-label="导出图片" aria-hidden="true">
+      <div class="export-card">
+        <div class="export-head">
+          <h2>这张雾窗</h2>
+          <p id="exportHint">长按图片可保存到相册</p>
+        </div>
+        <img class="export-shot" id="exportImg" alt="当前雾窗画面" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+        <div class="export-actions">
+          <button class="btn" id="exportCloseBtn" type="button">关闭</button>
+          <button class="btn squeegee-btn" id="exportSaveBtn" type="button">保存图片</button>
+        </div>
+      </div>
+    </div>
   </div>
 </main>
 
@@ -640,6 +678,12 @@
   const cropError = $('cropError');
   const cropHint = $('cropHint');
   const customFileInput = $('customFileInput');
+  const exportBtn = $('exportBtn');
+  const exportModal = $('exportModal');
+  const exportImg = $('exportImg');
+  const exportHint = $('exportHint');
+  const exportSaveBtn = $('exportSaveBtn');
+  const exportCloseBtn = $('exportCloseBtn');
   const progressFill = $('progressFill');
   const progressText = $('progressText');
   const startOverlay = $('startOverlay');
@@ -1970,6 +2014,7 @@
     customMode = true;
     customAudition = false;
     noiseLine.classList.remove('hidden');
+    exportBtn.classList.remove('hidden');
     customCanvas.style.display = 'block';
     // 隐藏所有预置视频，避免声音叠加
     allVideos.forEach(v => { try{ v.pause(); }catch(err){} v.classList.remove('active'); v.muted = true; });
@@ -1999,8 +2044,9 @@
         try{ cropEl.removeAttribute('src'); cropEl.load(); }catch(err){}
       }
     }else{
+      // 图片：绘制源用 #customImage 本身（cropMedia 已在上面清空，不能再用）
       customImage.src = customUrl;
-      customMedia = cropMedia;
+      customMedia = customImage;
     }
     // HUD 同步：显示自定义标题、隐藏主题按钮
     themeTitle.innerHTML = '自定义雾窗场景<small>Foggy window · custom</small>';
@@ -2028,6 +2074,8 @@
     customAudition = false;
     homeMode = false;
     noiseLine.classList.add('hidden');
+    exportBtn.classList.add('hidden');
+    closeExportModal();
     try{ customVideo.pause(); }catch(err){}
     customVideo.removeAttribute('src'); customVideo.load(); customImage.removeAttribute('src');
     if(customUrl){ releaseUrl(customUrl); customUrl = ''; }
@@ -2218,6 +2266,81 @@
     customFileInput.value = '';
   });
   window.addEventListener('resize', () => { if(customModal.classList.contains('open')) renderCropPreview(); });
+
+  // ---------- 导出图片 ----------
+  // 把「底层画面 + 当前雾层（含已擦开的位置）」合成一张图，所见即所得
+  const EXPORT_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const isTouchDevice = () => /iPhone|iPad|iPod|Android|MicroMessenger/i.test(navigator.userAgent)
+    || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  // 触屏设备（含 UA 判断不出来的内置浏览器）都按「长按保存」的说明走
+  const prefersTouchUI = () => isTouchDevice()
+    || (window.matchMedia && window.matchMedia('(hover: none), (pointer: coarse)').matches);
+
+  function composeShotCanvas(){
+    const out = document.createElement('canvas');
+    out.width = customCanvas.width || fogCanvas.width;
+    out.height = customCanvas.height || fogCanvas.height;
+    const octx = out.getContext('2d');
+    octx.fillStyle = '#eff5fa';
+    octx.fillRect(0, 0, out.width, out.height);
+    try{ octx.drawImage(customCanvas, 0, 0); }catch(err){}
+    try{ octx.drawImage(fogCanvas, 0, 0); }catch(err){}
+    return out;
+  }
+  function openExportModal(){
+    if(!customMode || !customReady) return;
+    let dataUrl = '';
+    try{ dataUrl = composeShotCanvas().toDataURL('image/png'); }catch(err){ dataUrl = ''; }
+    if(!dataUrl) return;
+    exportImg.src = dataUrl;
+    exportHint.textContent = prefersTouchUI() ? '长按图片可保存到相册' : '点「保存图片」，或右键另存为';
+    exportModal.classList.add('open');
+    exportModal.setAttribute('aria-hidden', 'false');
+  }
+  function closeExportModal(){
+    if(!exportModal.classList.contains('open')) return;
+    exportModal.classList.remove('open');
+    exportModal.setAttribute('aria-hidden', 'true');
+    exportImg.src = EXPORT_PLACEHOLDER;
+  }
+  function downloadBlob(blob, name){
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => { try{ URL.revokeObjectURL(url); }catch(err){} }, 6000);
+  }
+  function saveExportImage(){
+    const src = exportImg.getAttribute('src') || '';
+    if(src.indexOf('data:image/') !== 0) return;
+    const name = 'foggy-window-' + Date.now() + '.png';
+    // 手机上优先走系统分享（可直接存相册）；桌面直接下载
+    fetch(src).then(r => r.blob()).then(blob => {
+      const file = new File([blob], name, {type: 'image/png'});
+      if(prefersTouchUI() && navigator.canShare && navigator.canShare({files: [file]})){
+        navigator.share({files: [file], title: '雾窗'}).catch(err => {
+          // 用户自己取消分享就不再多此一举；分享不可用则回退下载
+          if(err && err.name === 'AbortError') return;
+          downloadBlob(blob, name);
+        });
+        return;
+      }
+      downloadBlob(blob, name);
+    }).catch(() => {});
+  }
+  exportBtn.addEventListener('pointerdown', stopCustomBubble);
+  exportBtn.addEventListener('touchstart', stopCustomBubble, {passive:true});
+  exportBtn.addEventListener('keydown', stopCustomBubble);
+  exportBtn.addEventListener('click', e => { e.stopPropagation(); openExportModal(); });
+  exportSaveBtn.addEventListener('click', e => { e.stopPropagation(); saveExportImage(); });
+  exportCloseBtn.addEventListener('click', e => { e.stopPropagation(); closeExportModal(); });
+  exportModal.addEventListener('pointerdown', e => {
+    e.stopPropagation();
+    if(e.target === exportModal) closeExportModal();
+  });
+  exportModal.addEventListener('click', stopCustomBubble);
 
   renderSceneButtons();
   startPreview.style.backgroundImage = 'url(' + THEMES[0].scenes[0].fog + ')';
