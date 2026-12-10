@@ -77,6 +77,12 @@
     --start-head:#f2fbfd;
     --enter-line:rgba(200,240,245,.4);
     --edge-shade-sm:rgba(6,22,32,.3);
+    --fab-bg:rgba(20,44,58,.5);
+    --fab-bg-hover:rgba(14,32,45,.72);
+    --fab-line:rgba(255,255,255,.44);
+    --fab-ink:#ffffff;
+    --fab-halo:rgba(255,255,255,.1);
+    --fab-glow:rgba(255,255,255,.2);
   }
   *{ box-sizing:border-box; }
   html,body{ margin:0; padding:0; height:100%; overflow-x:clip; }
@@ -424,7 +430,24 @@
   .custom-source{ position:absolute; left:-9999px; top:-9999px; width:2px; height:2px; opacity:0; pointer-events:none; }
 
   /* ---------- 导出图片：按钮与预览层 ---------- */
-  .export-btn.hidden{ display:none; }
+  /* 浮动在画面右侧，白色图标 + 白描边，避免淹没在底部按钮行里 */
+  .export-fab{
+    position:absolute; right:16px; bottom:30%; z-index:15;
+    width:56px; height:56px; padding:0; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:3px;
+    border:1px solid var(--fab-line); border-radius:50%;
+    background:var(--fab-bg); color:var(--fab-ink);
+    backdrop-filter:blur(16px) saturate(1.15); -webkit-backdrop-filter:blur(16px) saturate(1.15);
+    box-shadow:0 10px 28px var(--shade-42), 0 0 0 1px var(--fab-halo), 0 0 20px var(--fab-glow);
+    font-size:10px; letter-spacing:0; line-height:1; cursor:pointer;
+    -webkit-tap-highlight-color:transparent;
+    transition:background var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out), box-shadow var(--dur-short) var(--ease-out);
+  }
+  .export-fab svg{ display:block; }
+  .export-fab:hover{ background:var(--fab-bg-hover); box-shadow:0 12px 30px var(--shade-42), 0 0 0 1px var(--fab-line), 0 0 24px var(--fab-glow); }
+  .export-fab:active{ transform:translateY(1px) scale(.96); }
+  .export-fab:focus-visible{ outline:2px solid var(--accent); outline-offset:3px; }
+  .export-fab.hidden{ display:none; }
   .export-modal{
     position:absolute; inset:0; z-index:34; display:none;
     align-items:center; justify-content:center; padding:20px;
@@ -476,6 +499,8 @@
     .scene-switch{ gap:4px; }
     .scene-btn{ gap:3px; padding:5px 6px; font-size:10.5px; }
     .scene-btn svg{ width:12px; height:12px; }
+    .export-fab{ width:50px; height:50px; right:14px; bottom:29%; font-size:9.5px; }
+    .export-fab svg{ width:19px; height:19px; }
   }
 
   /* 手机：画面铺满屏幕，去掉留白与圆角 */
@@ -562,6 +587,14 @@
           <input id="volumeSlider" type="range" min="0" max="100" value="70" aria-label="音量">
         </div>
       </div>
+      <button class="export-fab hidden" id="exportBtn" type="button" aria-label="导出图片" title="导出图片">
+        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" focusable="false">
+          <path d="M12 4v10.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="m7.6 10.6 4.4 4.4 4.4-4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M5.2 16.4v2A1.6 1.6 0 0 0 6.8 20h10.4a1.6 1.6 0 0 0 1.6-1.6v-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span>导出</span>
+      </button>
       <div class="bottom-row">
         <div class="scene-line">
           <div class="scene-switch" id="sceneSwitch" role="group" aria-label="选择画面"></div>
@@ -576,7 +609,6 @@
         </div>
         <div class="btn-line">
           <button class="btn" id="customBtn">自定义雾窗场景</button>
-          <button class="btn export-btn hidden" id="exportBtn">导出图片</button>
           <button class="btn" id="refogBtn">哈气起雾</button>
           <button class="btn" id="hideBtn">沉浸式</button>
           <button class="btn" id="breathBtn" aria-pressed="false">自动回雾：关</button>
@@ -1499,6 +1531,7 @@
     sparkles = [];
     ripples = [];
     strokePoints = [];
+    positionExportFab();
   }
 
   function resetFog(){
@@ -2015,6 +2048,7 @@
     customAudition = false;
     noiseLine.classList.remove('hidden');
     exportBtn.classList.remove('hidden');
+    requestAnimationFrame(positionExportFab);   // 白噪音行出现后底部控件变高，重新量一次落点
     customCanvas.style.display = 'block';
     // 隐藏所有预置视频，避免声音叠加
     allVideos.forEach(v => { try{ v.pause(); }catch(err){} v.classList.remove('active'); v.muted = true; });
@@ -2275,6 +2309,23 @@
   // 触屏设备（含 UA 判断不出来的内置浏览器）都按「长按保存」的说明走
   const prefersTouchUI = () => isTouchDevice()
     || (window.matchMedia && window.matchMedia('(hover: none), (pointer: coarse)').matches);
+
+  // 导出按钮的落点：锚在底部控件上方 16px，且不低于画面中线。
+  // 各机型屏高与底部控件高度差得很多，用百分比定死会在某些尺寸上压住「返回主题」，
+  // 所以量真实 rect 来算，resize / 进入自定义模式时都重算一次。
+  function positionExportFab(){
+    if(!exportBtn || exportBtn.classList.contains('hidden')) return;
+    const fRect = frame.getBoundingClientRect();
+    const rowEl = document.querySelector('.bottom-row');
+    if(!fRect.height || !rowEl) return;
+    const rowTop = rowEl.getBoundingClientRect().top - fRect.top;
+    const fabH = exportBtn.offsetHeight || 56;
+    const gap = 20;
+    const wanted = fRect.height - rowTop + gap;      // 距画面底部的距离
+    const cap = fRect.height * 0.5;                  // 不低于画面中线
+    const bottom = Math.max(fabH * 0.5 + 8, Math.min(wanted, cap));
+    exportBtn.style.bottom = Math.round(bottom) + 'px';
+  }
 
   function composeShotCanvas(){
     const out = document.createElement('canvas');
