@@ -779,8 +779,13 @@
   };
   const ALL_ICONS = Object.assign({cat:CAT_ICON}, G_ICON, W_ICON, D_ICON);
   // 三套主题：素材与偏移独立，切换主题只加载当前主题的资源，避免手机首屏一次下载 18 段视频
-  const THEMES = [
+  // LITE：受限容器（小红书小工具等）用的裁剪配置，由构建脚本注入 window.__FOG_LITE__。
+  // 主网页版没有这个对象，下面所有分支都走原逻辑，行为完全不变。
+  //   { theme:'cat', webp:true, audio:'element', skipHome:true, hideCustom:true }
+  const LITE = window.__FOG_LITE__ || null;
+  const THEMES_ALL = [
     {
+      key:'cat', v0:0,
       name:'猫猫', title:'雾窗小猫', subtitle:'Foggy window · cat', glyph:'喵',
       desc:'隔着一层水雾与露珠，朦胧里藏着一只温暖的小猫。<br>用指尖轻轻擦拭玻璃，让画面与声音慢慢清晰。<br>建议戴上耳机，听一会儿雨与呼噜。',
       scenes:[
@@ -793,6 +798,7 @@
       ]
     },
     {
+      key:'winter', v0:12,
       name:'冬日', title:'雾窗冬日', subtitle:'Foggy window · winter', glyph:'❄',
       desc:'隔着一层白雾与冰花，朦胧里藏着一个安静的冬天。<br>用指尖轻轻擦拭玻璃，让小狗、雪人与光慢慢清晰。<br>建议戴上耳机，听一会儿画面里的声音。',
       scenes:[
@@ -805,6 +811,7 @@
       ]
     },
     {
+      key:'dream', v0:18,
       name:'梦核', title:'雾窗梦核', subtitle:'Foggy window · dreamcore', glyph:'✧',
       desc:'像一场不肯醒来的午后，熟悉却说不清在哪里。<br>用指尖轻轻擦拭玻璃，让泳池、水母与光慢慢清晰。<br>建议戴上耳机，听一会儿画面里的声音。',
       scenes:[
@@ -817,6 +824,7 @@
       ]
     },
     {
+      key:'garden', v0:6,
       name:'花园', title:'雾窗花园', subtitle:'Foggy window · garden', glyph:'✿',
       desc:'隔着一层水雾与露珠，朦胧里藏着一座安静的花园。<br>用指尖轻轻擦拭玻璃，让喷泉、花与光慢慢清晰。<br>建议戴上耳机，听一会儿花园里的风与鸟鸣。',
       scenes:[
@@ -829,12 +837,23 @@
       ]
     }
   ];
+  // LITE 包里雾图换成 WebP，运行时统一切后缀（`?v=2` 这类查询串保持不动）
+  if(LITE && LITE.webp){
+    THEMES_ALL.forEach(t => t.scenes.forEach(sc => {
+      sc.fog = sc.fog.replace(/-fog\.png/, '-fog.webp');
+    }));
+  }
+  const THEMES = LITE && LITE.theme
+    ? (THEMES_ALL.filter(t => t.key === LITE.theme).length
+        ? THEMES_ALL.filter(t => t.key === LITE.theme)
+        : [THEMES_ALL[0]])
+    : THEMES_ALL;
   let themeIndex = 0, sceneIndex = 0;
   let scenes = THEMES[0].scenes;
   // 图片按需创建、视频复用页面里的 24 个元素（DOM 顺序：猫猫、花园、冬日、梦核）
   const beforeImgsByTheme = THEMES.map(t => t.scenes.map(() => new Image()));
-  // THEMES 顺序：猫猫(0) 冬日(1) 梦核(2) 花园(3)
-  const videosByTheme = [allVideos.slice(0,6), allVideos.slice(12,18), allVideos.slice(18,24), allVideos.slice(6,12)];
+  // 视频元素按主题分组：每组从自己的 DOM 起点（v0）开始取，顺序与 THEMES 一致
+  const videosByTheme = THEMES.map(t => allVideos.slice(t.v0, t.v0 + t.scenes.length));
   const themeLoaded = [0,0,0,0];
   let beforeImgs = beforeImgsByTheme[0];
   let baseVideos = videosByTheme[0];
@@ -991,6 +1010,8 @@
   }
 
   function loadAudioAssets(){
+    // LITE 容器里没有网络请求能力（fetch 一律失败），直接走 <audio> 元素播放
+    if(LITE && LITE.audio === 'element') return;
     decodeAudioFile('assets/rain.mp3').then(buf => {
       rainBuffer = buf;
       startRainBuffer();
@@ -2171,6 +2192,8 @@
       sceneSwitch.appendChild(btn);
     });
     sceneSwitch.setAttribute('aria-label', '选择' + THEMES[themeIndex].name + '画面');
+    // 只有一个主题时（LITE 包）没有「下一个主题」可去，直接收起按钮
+    if(THEMES.length < 2){ themeNextBtn.style.display = 'none'; return; }
     const nextName = THEMES[(themeIndex + 1) % THEMES.length].name;
     themeNextBtn.textContent = '前往' + nextName;
     themeNextBtn.setAttribute('aria-label', '前往' + nextName + '主题');
@@ -2327,6 +2350,24 @@
     exportBtn.style.bottom = Math.round(bottom) + 'px';
   }
 
+  // 右下角签名水印：雾面以浅色为主，用低饱和深青灰 + 细白描边，
+  // 这样擦开后的深色画面上不会糊成一团，浅雾上也不会发飘
+  function drawWatermark(ctx, w, h){
+    const size = Math.max(11, Math.round(w / 36));
+    const pad = Math.round(Math.min(w, h) * 0.048);
+    ctx.save();
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.font = '500 ' + size + 'px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(1.5, size * 0.16);
+    ctx.strokeStyle = 'rgba(255,255,255,.55)';
+    ctx.strokeText('雾窗 foggy window', w - pad, h - pad);
+    ctx.fillStyle = 'rgba(28,54,74,.5)';
+    ctx.fillText('雾窗 foggy window', w - pad, h - pad);
+    ctx.restore();
+  }
+
   function composeShotCanvas(){
     const out = document.createElement('canvas');
     out.width = customCanvas.width || fogCanvas.width;
@@ -2336,10 +2377,12 @@
     octx.fillRect(0, 0, out.width, out.height);
     try{ octx.drawImage(customCanvas, 0, 0); }catch(err){}
     try{ octx.drawImage(fogCanvas, 0, 0); }catch(err){}
+    drawWatermark(octx, out.width, out.height);
     return out;
   }
   function openExportModal(){
     if(!customMode || !customReady) return;
+    if(LITE && LITE.hideCustom) return;
     let dataUrl = '';
     try{ dataUrl = composeShotCanvas().toDataURL('image/png'); }catch(err){ dataUrl = ''; }
     if(!dataUrl) return;
@@ -2395,6 +2438,15 @@
 
   renderSceneButtons();
   startPreview.style.backgroundImage = 'url(' + THEMES[0].scenes[0].fog + ')';
+
+  // ---------- LITE 容器：隐藏容器里用不了的入口（主网页版整块跳过） ----------
+  if(LITE){
+    if(LITE.hideCustom){
+      if(customEntryBtn) customEntryBtn.style.display = 'none';
+      if(customBtn) customBtn.style.display = 'none';
+    }
+    if(THEMES.length < 2) themeSwitch.style.display = 'none';
+  }
 
   function begin(){
     if(started) return;
@@ -2737,8 +2789,22 @@
   }
 
   // ---------- boot ----------
+  // LITE：容器里点开即玩，不摆首页。首帧没有用户手势，声音与视频
+  // 等第一次真实触摸时再补一次解锁与播放。
+  function startLite(){
+    if(started) return;
+    startOverlay.style.display = 'none';
+    begin();
+    const revive = () => { if(started){ unlockRetry = 0; unlockAudio(); primeMedia(); } };
+    document.addEventListener('pointerdown', revive, {passive:true});
+    document.addEventListener('touchstart', revive, {passive:true});
+  }
   let booted = false;
-  function boot(){ if(booted) return; booted = true; imagesReady = true; resize(); requestAnimationFrame(animate); }
+  function boot(){
+    if(booted) return; booted = true; imagesReady = true; resize();
+    requestAnimationFrame(animate);
+    if(LITE && LITE.skipHome) startLite();
+  }
   // 只等当前（猫猫）主题加载完成；花园主题在用户切换时再取
   ensureThemeLoaded(0, boot);
   setTimeout(boot, 4000); // 兜底：媒体加载异常时仍能进入游戏
