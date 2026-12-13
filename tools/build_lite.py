@@ -125,7 +125,11 @@ COMPAT_CSS = """
   }
   @supports not (aspect-ratio: 1 / 1){
     .frame{ width:100%; max-width:520px; height:calc(100vh - 36px); }
-    .crop-stage{ min-height:0; height:calc(100vh - 200px); }
+    /* min(100%, N) 在旧内核整条丢弃，width 变 auto 会让弹窗卡片与画幅预览塌成 0 */
+    .crop-card{ width:100%; max-width:360px; }
+    .export-card{ width:100%; max-width:340px; }
+    /* aspect-ratio:9/13 丢失后没有高度；按视口宽度反推（弹窗 20×2 + 卡片 18×2 ≈ 76，留 2px 余量） */
+    .crop-stage{ min-height:0; height:calc((100vw - 78px) * 13 / 9); max-height:calc(100vh - 210px); }
   }
 """
 
@@ -273,7 +277,7 @@ def build_one(theme, scenes, args, ffmpeg, html):
         "webp": not args.skip_webp,
         "audio": "element",          # 容器里 fetch 不可用，走 <audio> 元素
         "skipHome": not args.keep_home,
-        "hideCustom": not args.keep_custom,
+        "hideCustom": bool(args.no_custom) and not args.keep_custom,
     }
 
     m = re.search(r"<script>\n(\(function \(\)\{.*?\n\}\)\(\);\n)</script>", page, re.S)
@@ -344,7 +348,8 @@ def main():
     ap.add_argument("--ffmpeg", default=None, help="指定 ffmpeg 路径")
     ap.add_argument("--skip-webp", action="store_true", help="跳过 WebP 转换（调试用）")
     ap.add_argument("--keep-home", action="store_true", help="保留首页（默认跳过，点开即玩）")
-    ap.add_argument("--keep-custom", action="store_true", help="保留自定义场景与导出（容器里通常不可用）")
+    ap.add_argument("--keep-custom", action="store_true", help="兼容旧命令（默认已保留自定义与导出）")
+    ap.add_argument("--no-custom", action="store_true", help="隐藏自定义场景与导出（容器不支持选文件时）")
     ap.add_argument("--dry-run", action="store_true", help="只解析与统计，不写文件")
     args = ap.parse_args()
 

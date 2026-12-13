@@ -2421,23 +2421,38 @@
     a.remove();
     setTimeout(() => { try{ URL.revokeObjectURL(url); }catch(err){} }, 6000);
   }
+  function dataUrlToBlob(src){
+    // 受限容器（离线）里 fetch(data:) 也可能不可用，直接用 atob 解出字节，任何内核都能跑
+    try{
+      const comma = src.indexOf(',');
+      if(comma < 0) return null;
+      const mime = (src.slice(5, comma).split(';')[0] || 'image/png');
+      const bin = atob(src.slice(comma + 1));
+      const bytes = new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], {type: mime});
+    }catch(err){ return null; }
+  }
+  function deliverShot(blob, name){
+    // 手机上优先走系统分享（可直接存相册）；桌面直接下载
+    const file = new File([blob], name, {type: 'image/png'});
+    if(prefersTouchUI() && navigator.canShare && navigator.canShare({files: [file]})){
+      navigator.share({files: [file], title: '雾窗'}).catch(err => {
+        // 用户自己取消分享就不再多此一举；分享不可用则回退下载
+        if(err && err.name === 'AbortError') return;
+        downloadBlob(blob, name);
+      });
+      return;
+    }
+    downloadBlob(blob, name);
+  }
   function saveExportImage(){
     const src = exportImg.getAttribute('src') || '';
     if(src.indexOf('data:image/') !== 0) return;
     const name = 'foggy-window-' + Date.now() + '.png';
-    // 手机上优先走系统分享（可直接存相册）；桌面直接下载
-    fetch(src).then(r => r.blob()).then(blob => {
-      const file = new File([blob], name, {type: 'image/png'});
-      if(prefersTouchUI() && navigator.canShare && navigator.canShare({files: [file]})){
-        navigator.share({files: [file], title: '雾窗'}).catch(err => {
-          // 用户自己取消分享就不再多此一举；分享不可用则回退下载
-          if(err && err.name === 'AbortError') return;
-          downloadBlob(blob, name);
-        });
-        return;
-      }
-      downloadBlob(blob, name);
-    }).catch(() => {});
+    const blob = dataUrlToBlob(src);
+    if(blob){ deliverShot(blob, name); return; }
+    fetch(src).then(r => r.blob()).then(b => deliverShot(b, name)).catch(() => {});
   }
   exportBtn.addEventListener('pointerdown', stopCustomBubble);
   exportBtn.addEventListener('touchstart', stopCustomBubble, {passive:true});
