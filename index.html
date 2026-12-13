@@ -132,6 +132,19 @@
     padding:16px; transition:opacity .35s ease;
   }
   .hud.hidden{ opacity:0; }
+  /* 沉浸式：只留下画笔粗细，别为了调笔刷再退回完整界面 */
+  .hud.immersive .top-row,
+  .hud.immersive .sound-control,
+  .hud.immersive .export-fab{ opacity:0; pointer-events:none; }
+  .hud.immersive .scene-line,
+  .hud.immersive .btn-line,
+  .hud.immersive .noise-line{ display:none; }
+  .hud.immersive .bottom-row{ gap:0; }
+  .hud.immersive .brush-line{ padding:6px 12px 6px 10px; box-shadow:0 10px 26px var(--shade-32); }
+  /* 沉浸式里没有别的控件抢位置，滑杆可以放宽一点，手指更好落 */
+  @media (min-width:360px){
+    .hud.immersive .brush-line input{ width:92px; }
+  }
   .hud button,.hud input,.hud .pill{ pointer-events:auto; }
   .home-btn{
     position:absolute; left:16px; top:16px; z-index:16; width:34px; height:34px; padding:0;
@@ -2353,6 +2366,8 @@
   // 所以量真实 rect 来算，resize / 进入自定义模式时都重算一次。
   function positionExportFab(){
     if(!exportBtn || exportBtn.classList.contains('hidden')) return;
+    // 沉浸式里底部只剩画笔条，按它算会把导出按钮顶到很奇怪的位置
+    if(hud.classList.contains('immersive')) return;
     const fRect = frame.getBoundingClientRect();
     const rowEl = document.querySelector('.bottom-row');
     if(!fRect.height || !rowEl) return;
@@ -2511,7 +2526,9 @@
       }catch(err){}
     }
     startOverlay.classList.add('hide');
+    hud.classList.remove('immersive');
     hud.classList.remove('hidden');
+    restoreBtn.classList.remove('show');
     homeBtn.classList.remove('hidden');
     setTimeout(() => { if(started) startOverlay.style.display = 'none'; }, 650);
     lastInteraction = performance.now();
@@ -2529,6 +2546,7 @@
     try{ candleAudio.pause(); }catch(err){}
     bubble.classList.remove('show');
     noiseLine.classList.add('hidden');
+    hud.classList.remove('immersive');
     hud.classList.add('hidden');
     homeBtn.classList.add('hidden');
     restoreBtn.classList.remove('show');
@@ -2648,13 +2666,17 @@
   });
   hideBtn.addEventListener('click', e => {
     e.stopPropagation();
-    hud.classList.add('hidden');
+    // 沉浸式只收起界面，画笔粗细仍留在底部，方便边看边调
+    hud.classList.add('immersive');
     restoreBtn.classList.add('show');
+    lastInteraction = performance.now();
   });
   restoreBtn.addEventListener('click', e => {
     e.stopPropagation();
-    hud.classList.remove('hidden');
+    hud.classList.remove('immersive');
     restoreBtn.classList.remove('show');
+    positionExportFab();
+    lastInteraction = performance.now();
   });
   function syncMuteUI(){
     muteBtn.classList.toggle('muted', muted);
