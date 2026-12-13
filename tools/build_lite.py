@@ -100,6 +100,55 @@ def strip_query(path):
     return path, ""
 
 
+# ---------------------------------------------------------------- 容器兼容
+
+# 小红书小工具的内核基线是 Android 8.1 / Chrome 61、ES2017。
+# 下面这些写法在老内核里会被整条丢弃，导致 0 尺寸元素 → 白屏，必须在构建时处理：
+#   · inset:0            （Chrome 87+）→ 拆成 top/right/bottom/left 四个方向
+#   · 100dvh / dvh       （Chrome 108+）→ 换成 vh
+#   · min() / aspect-ratio（Chrome 79 / 88+）→ 由 @supports 兜底 + 运行时像素尺寸
+#   · flex/grid gap      （Chrome 84 / 66+）→ @supports 兜底成 margin
+# 另外容器纯离线，任何在线 CDN 脚本都必须删掉。
+COMPAT_CSS = """
+  /* ---------- 老内核兜底（仅在 Chrome 61 级别生效，新内核自动跳过） ---------- */
+  @supports not (gap: 1px){
+    .hud .top-row > * + *{ margin-left:8px; }
+    .bottom-row > * + *{ margin-top:10px; }
+    .btn-line > * + *{ margin-left:6px; }
+    .scene-line > * + *{ margin-top:4px; }
+    .scene-switch{ margin:0 -2px; }
+    .scene-switch > *{ margin:2px; }
+    .scene-btn > * + *{ margin-left:3px; }
+    .crop-zoom > * + *{ margin-left:10px; }
+    .crop-actions > * + *{ margin-left:8px; }
+    .export-actions > * + *{ margin-left:8px; }
+  }
+  @supports not (aspect-ratio: 1 / 1){
+    .frame{ width:100%; max-width:520px; height:calc(100vh - 36px); }
+    .crop-stage{ min-height:0; height:calc(100vh - 200px); }
+  }
+"""
+
+
+def container_compat(page):
+    """把页面改造成受限容器（纯离线 + Chrome 61 级内核）能跑的样子。"""
+    # 1) 删掉平台注入的在线分析脚本：容器不能联网，留着只会产生失败请求
+    page = re.sub(r"[ \t]*<script[^>]+src=\"https?://[^\"]+\"[^>]*>\s*</script>[ \t]*\n", "", page)
+
+    # 2) inset:0 → 四向 longhand（老内核整条丢弃会让元素塌成 0 尺寸）
+    page = page.replace("inset:0;", "top:0; right:0; bottom:0; left:0;")
+
+    # 3) dvh → vh
+    page = page.replace("100dvh", "100vh").replace("dvh", "vh")
+
+    # 4) 兜底样式追加到最后一个 </style> 之前
+    idx = page.rfind("</style>")
+    if idx == -1:
+        sys.exit("× 解析失败：找不到 </style>")
+    page = page[:idx] + COMPAT_CSS + page[idx:]
+    return page
+
+
 # ---------------------------------------------------------------- 转码
 
 def to_webp(src, dst, quality):
@@ -213,10 +262,11 @@ def build_one(theme, scenes, args, ffmpeg, html):
                 shutil.copy2(src, dst)
             manifest.append(("shared", src, dst))
 
-    # 5) HTML：路径替换 + 拆出外置脚本 + 注入 LITE 配置
+    # 5) HTML：路径替换 + 容器兼容改造 + 拆出外置脚本 + 注入 LITE 配置
     page = html
     if not args.skip_webp:
         page = re.sub(r"(assets/[a-z]+)-fog\.png", r"\1-fog.webp", page)
+    page = container_compat(page)
 
     cfg = {
         "theme": theme,

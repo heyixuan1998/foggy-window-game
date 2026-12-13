@@ -1524,6 +1524,19 @@
   }
 
   function resize(){
+    // LITE（受限容器 / 老内核）：Chrome 61 不认 min() 与 aspect-ratio，
+    // 直接用像素把画幅算成 2:3，让任何内核都拿到正确尺寸。主站（LITE=null）不执行。
+    if(LITE){
+      const host = frame.parentElement || document.body;
+      const cs = getComputedStyle(host);
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      const vw = window.innerWidth || document.documentElement.clientWidth;
+      const vh = window.innerHeight || document.documentElement.clientHeight;
+      const fit = Math.min(vw - padX, 520, (vh - padY) * 2 / 3);
+      frame.style.width = Math.round(fit) + 'px';
+      frame.style.height = Math.round(fit * 1.5) + 'px';
+    }
     if(!imagesReady && !customMode) return;
     // 「动态」场景的雾层是程序化生成的，不依赖起雾图，不必等图加载
     const needFogImg = !customMode && !scenes[sceneIndex].live;
